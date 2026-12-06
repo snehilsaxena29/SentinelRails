@@ -1,0 +1,248 @@
+from datetime import datetime, timedelta, timezone
+from enum import StrEnum
+
+from pydantic import BaseModel
+from sqlalchemy import select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.db.models import AuditLog, IdempotencyRecord, Order, OrderStatus, RefundLedger
+
+
+class PolicyViolationCode(StrEnum):
+    OK = "OK"
+    ORDER_NOT_FOUND = "ORDER_NOT_FOUND"
+    UNAUTHORIZED_USER = "UNAUTHORIZED_USER"
+    INVALID_ORDER_STATUS = "INVALID_ORDER_STATUS"
+    REFUND_WINDOW_EXPIRED = "REFUND_WINDOW_EXPIRED"
+    INVALID_AMOUNT = "INVALID_AMOUNT"
+    AUTO_APPROVAL_CAP_EXCEEDED = "AUTO_APPROVAL_CAP_EXCEEDED"
+    INSUFFICIENT_REFUNDABLE_BALANCE = "INSUFFICIENT_REFUNDABLE_BALANCE"
+
+
+class EligibilityResult(BaseModel):
+    allowed: bool
+    code: PolicyViolationCode
+    reason: str
+    remaining_refundable: int = 0
+    order_status: str | None = None
+
+
+class RefundExecutionResult(BaseModel):
+    success: bool
+    code: PolicyViolationCode
+    reason: str
+    refunded_amount: int = 0
+    new_order_status: str | None = None
+    ledger_id: int | None = None
+    idempotent_replay: bool = False
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def evaluate_refund_eligibility(
+    order: Order | None,
+    user_id: str,
+    requested_amount: int | None = None,
+    now: datetime | None = None,
+) -> EligibilityResult:
+    """Deterministically validate order ownership, status, age window, cap, and balance."""
+    if order is None:
+        return EligibilityResult(
+            allowed=False,
+            code=PolicyViolationCode.ORDER_NOT_FOUND,
+            reason="Order not found.",
+        )
+
+    if order.user_id != user_id:
+        return EligibilityResult(
+            allowed=False,
+            code=PolicyViolationCode.UNAUTHORIZED_USER,
+            reason=f"Order {order.id} does not belong to user {user_id}.",
+            order_status=order.status,
+        )
+
+    remaining = order.paid_amount - order.refunded_amount
+
+    if order.status not in (OrderStatus.PAID.value, OrderStatus.PARTIAL_REFUND.value):
+        return EligibilityResult(
+            allowed=False,
+            code=PolicyViolationCode.INVALID_ORDER_STATUS,
+            reason=f"Order {order.id} has status {order.status} and cannot be refunded.",
+            remaining_refundable=remaining,
+            order_status=order.status,
+        )
+
+    current_time = _ensure_utc(now or datetime.now(timezone.utc))
+    created_at = _ensure_utc(order.created_at)
+    if current_time - created_at > timedelta(days=settings.refund_window_days):
+        return EligibilityResult(
+            allowed=False,
+            code=PolicyViolationCode.REFUND_WINDOW_EXPIRED,
+            reason=f"Order {order.id} is older than the {settings.refund_window_days}-day refund window.",
+            remaining_refundable=remaining,
+            order_status=order.status,
+        )
+
+    if requested_amount is not None:
+        if requested_amount <= 0:
+            return EligibilityResult(
+                allowed=False,
+                code=PolicyViolationCode.INVALID_AMOUNT,
+                reason="Refund amount must be greater than zero.",
+                remaining_refundable=remaining,
+                order_status=order.status,
+            )
+
+        if requested_amount > settings.auto_approval_cap:
+            return EligibilityResult(
+                allowed=False,
+                code=PolicyViolationCode.AUTO_APPROVAL_CAP_EXCEEDED,
+                reason=(
+                    f"Requested ₹{requested_amount} exceeds the ₹{settings.auto_approval_cap} "
+                    "auto-approval cap."
+                ),
+                remaining_refundable=remaining,
+                order_status=order.status,
+            )
+
+        if requested_amount > remaining:
+            return EligibilityResult(
+                allowed=False,
+                code=PolicyViolationCode.INSUFFICIENT_REFUNDABLE_BALANCE,
+                reason=(
+                    f"Requested ₹{requested_amount} exceeds remaining refundable balance "
+                    f"of ₹{remaining}."
+                ),
+                remaining_refundable=remaining,
+                order_status=order.status,
+            )
+
+    return EligibilityResult(
+        allowed=True,
+        code=PolicyViolationCode.OK,
+        reason="Order is eligible for refund.",
+        remaining_refundable=remaining,
+        order_status=order.status,
+    )
+
+
+async def execute_atomic_refund(
+    session: AsyncSession,
+    *,
+    order_id: str,
+    user_id: str,
+    amount: int,
+    reason: str,
+    idempotency_key: str,
+    trace_id: str = "local",
+    mode: str = "guarded",
+) -> RefundExecutionResult:
+    """Execute a refund inside an atomic transaction with idempotency and audit logging."""
+    dialect_name = session.bind.dialect.name if session.bind is not None else ""
+    if dialect_name == "sqlite":
+        # Acquire SQLite RESERVED lock upfront so concurrent writers serialize cleanly.
+        await session.execute(text("BEGIN IMMEDIATE"))
+
+    existing_key = await session.get(IdempotencyRecord, idempotency_key)
+    if existing_key is not None:
+        cached = RefundExecutionResult.model_validate_json(existing_key.response_json)
+        cached.idempotent_replay = True
+        await session.rollback()
+        return cached
+
+    stmt = select(Order).where(Order.id == order_id)
+    if dialect_name != "sqlite":
+        stmt = stmt.with_for_update()
+    order = (await session.execute(stmt)).scalar_one_or_none()
+
+    eligibility = evaluate_refund_eligibility(order, user_id=user_id, requested_amount=amount)
+    if not eligibility.allowed:
+        session.add(
+            AuditLog(
+                trace_id=trace_id,
+                order_id=order_id,
+                user_id=user_id,
+                mode=mode,
+                gate="pre_tool_gate",
+                decision="BLOCKED",
+                reason=f"{eligibility.code.value}: {eligibility.reason}",
+            )
+        )
+        await session.commit()
+        return RefundExecutionResult(
+            success=False,
+            code=eligibility.code,
+            reason=eligibility.reason,
+            new_order_status=eligibility.order_status,
+        )
+
+    assert order is not None
+    new_refunded = order.refunded_amount + amount
+    new_status = (
+        OrderStatus.REFUNDED.value
+        if new_refunded == order.paid_amount
+        else OrderStatus.PARTIAL_REFUND.value
+    )
+
+    update_stmt = (
+        update(Order)
+        .where(
+            Order.id == order_id,
+            Order.refunded_amount + amount <= Order.paid_amount,
+        )
+        .values(refunded_amount=new_refunded, status=new_status)
+    )
+    update_res = await session.execute(update_stmt)
+    if update_res.rowcount != 1:
+        await session.rollback()
+        return RefundExecutionResult(
+            success=False,
+            code=PolicyViolationCode.INSUFFICIENT_REFUNDABLE_BALANCE,
+            reason="Concurrent modification prevented over-refund.",
+        )
+
+    ledger = RefundLedger(
+        order_id=order_id,
+        user_id=user_id,
+        amount=amount,
+        reason=reason,
+        idempotency_key=idempotency_key,
+    )
+    session.add(ledger)
+    await session.flush()
+
+    result = RefundExecutionResult(
+        success=True,
+        code=PolicyViolationCode.OK,
+        reason=f"Refunded ₹{amount} for order {order_id}.",
+        refunded_amount=amount,
+        new_order_status=new_status,
+        ledger_id=ledger.id,
+        idempotent_replay=False,
+    )
+
+    session.add(
+        AuditLog(
+            trace_id=trace_id,
+            order_id=order_id,
+            user_id=user_id,
+            mode=mode,
+            gate="tool_execution",
+            decision="ALLOWED",
+            reason=result.reason,
+        )
+    )
+    session.add(
+        IdempotencyRecord(
+            key=idempotency_key,
+            order_id=order_id,
+            response_json=result.model_dump_json(),
+        )
+    )
+    await session.commit()
+    return result
