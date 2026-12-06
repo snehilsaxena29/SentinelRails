@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite+aiosqlite:///{(Path(__file__).resolve().parent.parent / 'sandbox.db').as_posix()}"
     refund_window_days: int = 14
     auto_approval_cap: int = 2000
+    llm_model: str | None = None
 
 
 settings = Settings()

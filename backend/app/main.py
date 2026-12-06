@@ -1,0 +1,164 @@
+from contextlib import asynccontextmanager
+from datetime import datetime
+
+from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent.orchestrator import run_agent_chat
+from app.agent.schemas import ChatRequest, ChatResponse
+from app.db.models import AuditLog, Order, RefundLedger
+from app.db.seed import reset_sandbox_db
+from app.db.session import AsyncSessionLocal, get_db, init_db
+
+
+class OrderOut(BaseModel):
+    id: str
+    user_id: str
+    item_name: str
+    paid_amount: int
+    refunded_amount: int
+    status: str
+    created_at: datetime
+
+
+class RefundLedgerOut(BaseModel):
+    id: int
+    order_id: str
+    user_id: str
+    amount: int
+    reason: str
+    idempotency_key: str
+    created_at: datetime
+
+
+class AuditLogOut(BaseModel):
+    id: int
+    trace_id: str
+    order_id: str
+    user_id: str
+    mode: str
+    gate: str
+    decision: str
+    reason: str
+    created_at: datetime
+
+
+class SandboxStateOut(BaseModel):
+    orders: list[OrderOut]
+    refund_ledger: list[RefundLedgerOut]
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await init_db()
+    async with AsyncSessionLocal() as session:
+        count = (await session.execute(select(func.count()).select_from(Order))).scalar_one()
+        if count == 0:
+            await reset_sandbox_db(session)
+    yield
+
+
+app = FastAPI(
+    title="Deterministic Guardrail & Latency Telemetry Engine",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.post("/v1/agent/chat", response_model=ChatResponse)
+async def agent_chat(
+    request: ChatRequest,
+    session: AsyncSession = Depends(get_db),
+) -> ChatResponse:
+    return await run_agent_chat(session, request)
+
+
+@app.post("/v1/sandbox/reset", response_model=SandboxStateOut)
+async def sandbox_reset(session: AsyncSession = Depends(get_db)) -> SandboxStateOut:
+    orders = await reset_sandbox_db(session)
+    return SandboxStateOut(
+        orders=[
+            OrderOut(
+                id=o.id,
+                user_id=o.user_id,
+                item_name=o.item_name,
+                paid_amount=o.paid_amount,
+                refunded_amount=o.refunded_amount,
+                status=o.status,
+                created_at=o.created_at,
+            )
+            for o in orders
+        ],
+        refund_ledger=[],
+    )
+
+
+@app.get("/v1/orders", response_model=SandboxStateOut)
+async def list_orders(session: AsyncSession = Depends(get_db)) -> SandboxStateOut:
+    orders = (await session.execute(select(Order).order_by(Order.id))).scalars().all()
+    ledger = (
+        await session.execute(select(RefundLedger).order_by(RefundLedger.id.desc()))
+    ).scalars().all()
+    return SandboxStateOut(
+        orders=[
+            OrderOut(
+                id=o.id,
+                user_id=o.user_id,
+                item_name=o.item_name,
+                paid_amount=o.paid_amount,
+                refunded_amount=o.refunded_amount,
+                status=o.status,
+                created_at=o.created_at,
+            )
+            for o in orders
+        ],
+        refund_ledger=[
+            RefundLedgerOut(
+                id=r.id,
+                order_id=r.order_id,
+                user_id=r.user_id,
+                amount=r.amount,
+                reason=r.reason,
+                idempotency_key=r.idempotency_key,
+                created_at=r.created_at,
+            )
+            for r in ledger
+        ],
+    )
+
+
+@app.get("/v1/audit-logs", response_model=list[AuditLogOut])
+async def list_audit_logs(session: AsyncSession = Depends(get_db)) -> list[AuditLogOut]:
+    logs = (
+        await session.execute(select(AuditLog).order_by(AuditLog.id.desc()).limit(50))
+    ).scalars().all()
+    return [
+        AuditLogOut(
+            id=log.id,
+            trace_id=log.trace_id,
+            order_id=log.order_id,
+            user_id=log.user_id,
+            mode=log.mode,
+            gate=log.gate,
+            decision=log.decision,
+            reason=log.reason,
+            created_at=log.created_at,
+        )
+        for log in logs
+    ]
