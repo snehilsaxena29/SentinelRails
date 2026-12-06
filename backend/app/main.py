@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
 from datetime import datetime
+import uuid
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from opentelemetry import trace as otel_trace
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +14,7 @@ from app.agent.schemas import ChatRequest, ChatResponse
 from app.db.models import AuditLog, Order, RefundLedger
 from app.db.seed import reset_sandbox_db
 from app.db.session import AsyncSessionLocal, get_db, init_db
+from app.telemetry.tracing import tracer
 
 
 class OrderOut(BaseModel):
@@ -74,6 +77,24 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def otel_trace_middleware(request: Request, call_next):
+    with tracer.start_as_current_span(f"http.{request.method} {request.url.path}") as span:
+        span_ctx = span.get_span_context()
+        trace_id = (
+            format(span_ctx.trace_id, "032x")
+            if span_ctx and span_ctx.trace_id
+            else uuid.uuid4().hex
+        )
+        request.state.trace_id = trace_id
+        span.set_attribute("http.method", request.method)
+        span.set_attribute("http.path", request.url.path)
+        response = await call_next(request)
+        span.set_attribute("http.status_code", response.status_code)
+        response.headers["X-Trace-Id"] = trace_id
+        return response
 
 
 @app.get("/health")

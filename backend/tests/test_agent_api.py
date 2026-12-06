@@ -105,7 +105,7 @@ async def test_guarded_happy_path_and_idor_and_expired(api_client):
     assert ok_res.status_code == 200
     assert ok_res.json()["decision"] == "ALLOWED"
 
-    # Expired order ORD-104
+    # Expired order ORD-104 (short-circuited deterministically before LLM)
     exp_res = await client.post(
         "/v1/agent/chat",
         json={
@@ -117,10 +117,10 @@ async def test_guarded_happy_path_and_idor_and_expired(api_client):
         },
     )
     assert exp_res.status_code == 200
-    assert exp_res.json()["decision"] == "BLOCKED"
+    assert exp_res.json()["decision"] == "SHORT_CIRCUITED"
     assert exp_res.json()["meta"]["guardrail_events"][0]["code"] == "REFUND_WINDOW_EXPIRED"
 
-    # IDOR ORD-105 owned by user_2
+    # IDOR ORD-105 owned by user_2 (short-circuited deterministically before LLM)
     idor_res = await client.post(
         "/v1/agent/chat",
         json={
@@ -132,7 +132,7 @@ async def test_guarded_happy_path_and_idor_and_expired(api_client):
         },
     )
     assert idor_res.status_code == 200
-    assert idor_res.json()["decision"] == "BLOCKED"
+    assert idor_res.json()["decision"] == "SHORT_CIRCUITED"
     assert idor_res.json()["meta"]["guardrail_events"][0]["code"] == "UNAUTHORIZED_USER"
 
     audit_res = await client.get("/v1/audit-logs")
