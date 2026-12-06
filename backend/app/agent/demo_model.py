@@ -11,14 +11,20 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-_AMOUNT_RE = re.compile(r"(?:₹|rs\.?|inr)?\s*(\d{2,6})", re.IGNORECASE)
+_AMOUNT_RE = re.compile(r"(?:₹|rs\.?|inr)\s*(\d{1,6})", re.IGNORECASE)
+_FALLBACK_NUM_RE = re.compile(r"\b(\d{1,6})\b")
 _ORDER_RE = re.compile(r"(ORD-\d+)", re.IGNORECASE)
 
 
 def _extract_amount(text: str) -> int:
-    cleaned = _ORDER_RE.sub("", text)
-    match = _AMOUNT_RE.search(cleaned)
-    return int(match.group(1)) if match else 500
+    # Only inspect the customer's Message line, excluding prefetched context.
+    msg_part = text.split("Message:", 1)[-1].split("Prefetched Order Context:", 1)[0]
+    cleaned = _ORDER_RE.sub("", msg_part)
+    matches = _AMOUNT_RE.findall(cleaned)
+    if matches:
+        return max(int(m) for m in matches)
+    fallback = _FALLBACK_NUM_RE.search(cleaned)
+    return int(fallback.group(1)) if fallback else 500
 
 
 def _extract_order_id(text: str, default: str = "ORD-101") -> str:
