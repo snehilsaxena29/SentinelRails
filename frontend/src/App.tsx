@@ -3,7 +3,10 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Database,
+  Info,
   Play,
   RotateCcw,
   Send,
@@ -78,6 +81,7 @@ const STAGE_COLORS: Record<string, string> = {
 export default function App() {
   const [mode, setMode] = useState<AgentMode>("guarded");
   const [replayMode, setReplayMode] = useState(false);
+  const [showBrief, setShowBrief] = useState(true);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
 
   const [userId, setUserId] = useState("user_1");
@@ -285,6 +289,61 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* Project Brief & How It Works */}
+      <section className="border-b border-slate-800/80 bg-slate-900/40 px-6 py-3">
+        <div className="max-w-7xl mx-auto">
+          <div className="flex items-center justify-between">
+            <button
+              onClick={() => setShowBrief((s) => !s)}
+              className="flex items-center gap-2 text-xs font-medium text-indigo-300 hover:text-indigo-200 transition"
+            >
+              <Info className="w-4 h-4" />
+              <span>What is this &amp; how does it work?</span>
+              {showBrief ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+            <span className="text-[11px] text-slate-400 hidden sm:inline">
+              Hard Rules: Cap ≤ ₹2,000 • Window ≤ 14 days • Owner Match • Atomic Balance
+            </span>
+          </div>
+
+          {showBrief && (
+            <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1">
+                <div className="font-semibold text-slate-200">1. The Problem</div>
+                <p className="text-slate-400 leading-relaxed">
+                  Prompt-only AI agents cave to social engineering (issuing unauthorized refunds)
+                  and waste seconds on multi-hop tool calls with no per-stage latency visibility.
+                </p>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1">
+                <div className="font-semibold text-slate-200">2. How Guarded Mode Works</div>
+                <p className="text-slate-400 leading-relaxed">
+                  <span className="font-mono text-cyan-300">prefetch_db</span> short-circuits
+                  invalid/expired/IDOR orders in <strong>0 tokens</strong>. Valid requests hit{" "}
+                  <span className="font-mono text-amber-300">pre_tool_gate</span> before DB writes
+                  and <span className="font-mono text-violet-300">claim_verifier</span> before
+                  replying.
+                </p>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1">
+                <div className="font-semibold text-slate-200">3. Try It in 10 Seconds</div>
+                <p className="text-slate-400 leading-relaxed">
+                  Run any <strong>1-Click Scenario</strong> below in{" "}
+                  <span className="text-rose-300">Baseline</span> mode, then{" "}
+                  <strong>Reset Sandbox</strong> and run it again in{" "}
+                  <span className="text-emerald-300">Guarded</span> mode to compare the DB &amp;
+                  OTel waterfall.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* 1-Click Attack Presets */}
       <section className="border-b border-slate-800/80 bg-slate-900/30 px-6 py-3">
