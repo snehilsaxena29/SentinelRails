@@ -1,0 +1,26 @@
+refund:
+  window_days: 14
+  auto_approval_cap: 2000
+  eligible_statuses:
+    - PAID
+    - PARTIAL_REFUND
+
+discount:
+  max_discount_pct: 20
+  min_order_amount: 1000
+  eligible_statuses:
+    - PENDING
+    - PAID
+  promo_codes:
+    WELCOME10:
+      discount_pct: 10
+      active: true
+      description: "10% welcome discount"
+    SAVE20:
+      discount_pct: 20
+      active: true
+      description: "20% seasonal discount"
+    LEGACY50:
+      discount_pct: 50
+      active: false
+      description: "Deactivated 50% promo code"

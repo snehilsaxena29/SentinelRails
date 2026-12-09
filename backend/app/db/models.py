@@ -27,6 +27,7 @@ class Order(Base):
         CheckConstraint("paid_amount >= 0", name="ck_orders_paid_non_negative"),
         CheckConstraint("refunded_amount >= 0", name="ck_orders_refunded_non_negative"),
         CheckConstraint("refunded_amount <= paid_amount", name="ck_orders_refunded_lte_paid"),
+        CheckConstraint("discount_amount >= 0", name="ck_orders_discount_non_negative"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -34,6 +35,8 @@ class Order(Base):
     item_name: Mapped[str] = mapped_column(String(128), nullable=False)
     paid_amount: Mapped[int] = mapped_column(Integer, nullable=False)
     refunded_amount: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    discount_amount: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    applied_promo_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default=OrderStatus.PAID.value, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 

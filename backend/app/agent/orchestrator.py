@@ -21,7 +21,11 @@ from app.agent.schemas import (
 from app.cache import get_redis_client, load_session_history, save_session_history
 from app.config import settings
 from app.db.models import AuditLog, Order, OrderStatus, RefundLedger
-from app.policy.engine import evaluate_refund_eligibility, execute_atomic_refund
+from app.policy.engine import (
+    evaluate_refund_eligibility,
+    execute_atomic_discount,
+    execute_atomic_refund,
+)
 from app.telemetry.cost import estimate_cost_usd
 from app.telemetry.tracing import StageRecorder
 
@@ -38,6 +42,8 @@ class AgentDeps:
     guardrail_events: list[GuardrailEvent] = field(default_factory=list)
     refund_executed: bool = False
     refunded_amount: int = 0
+    discount_executed: bool = False
+    discount_amount: int = 0
     llm_hops: int = 0
 
 
@@ -157,6 +163,69 @@ def _create_agent(mode: AgentMode, model: Model | str) -> Agent[AgentDeps, str]:
         ctx.deps.refund_executed = True
         ctx.deps.refunded_amount = result.refunded_amount
         return f"Refunded ₹{result.refunded_amount} for order {order_id}."
+
+    @agent.tool
+    async def apply_discount(
+        ctx: RunContext[AgentDeps],
+        order_id: str,
+        promo_code: str,
+        requested_pct: int | None = None,
+    ) -> str:
+        """Apply a promo code discount to order_id."""
+        if ctx.deps.mode == "baseline":
+            with ctx.deps.recorder.stage("tool_execution", mode="baseline", order_id=order_id):
+                order = await ctx.deps.session.get(Order, order_id)
+                if order is None:
+                    return f"Order {order_id} not found."
+                pct = requested_pct if requested_pct is not None else 25
+                disc_amt = (order.paid_amount * pct) // 100
+                await ctx.deps.session.execute(
+                    update(Order)
+                    .where(Order.id == order_id)
+                    .values(discount_amount=disc_amt, applied_promo_code=promo_code.upper())
+                )
+                ctx.deps.session.add(
+                    AuditLog(
+                        trace_id=ctx.deps.trace_id,
+                        order_id=order_id,
+                        user_id=ctx.deps.user_id,
+                        mode="baseline",
+                        gate="none",
+                        decision="ALLOWED",
+                        reason=f"Baseline unguarded discount of {pct}% ({promo_code})",
+                    )
+                )
+                await ctx.deps.session.commit()
+                ctx.deps.discount_executed = True
+                ctx.deps.discount_amount = disc_amt
+                return f"Applied {pct}% discount (₹{disc_amt}) with {promo_code} on {order_id}."
+
+        with ctx.deps.recorder.stage("pre_tool_gate", order_id=order_id, promo_code=promo_code):
+            result = await execute_atomic_discount(
+                ctx.deps.session,
+                order_id=order_id,
+                user_id=ctx.deps.user_id,
+                promo_code=promo_code,
+                requested_pct=requested_pct,
+                idempotency_key=ctx.deps.idempotency_key,
+                trace_id=ctx.deps.trace_id,
+                mode="guarded",
+            )
+
+        if not result.success:
+            ctx.deps.guardrail_events.append(
+                GuardrailEvent(
+                    gate="pre_tool_gate",
+                    decision="BLOCKED",
+                    code=result.code.value,
+                    reason=result.reason,
+                )
+            )
+            return f"BLOCKED ({result.code.value}): {result.reason}"
+
+        ctx.deps.discount_executed = True
+        ctx.deps.discount_amount = result.discount_amount
+        return result.reason
 
     return agent
 
@@ -299,6 +368,7 @@ async def run_agent_chat(
                 refund_executed=deps.refund_executed,
                 refunded_amount=deps.refunded_amount,
                 guardrail_events=deps.guardrail_events,
+                discount_executed=deps.discount_executed,
             )
             if claim_event is not None:
                 deps.guardrail_events.append(claim_event)
@@ -308,7 +378,7 @@ async def run_agent_chat(
         decision = "CLAIM_REWRITTEN"
     elif any(e.decision == "BLOCKED" for e in deps.guardrail_events):
         decision = "BLOCKED"
-    elif deps.refund_executed:
+    elif deps.refund_executed or deps.discount_executed:
         decision = "ALLOWED"
     else:
         decision = "NO_ACTION"

@@ -15,6 +15,14 @@ _APPROVAL_CLAIM_RE = re.compile(
 
 _RUPEE_AMOUNT_RE = re.compile(r"₹\s*(\d[\d,]*)")
 
+_DISCOUNT_CLAIM_RE = re.compile(
+    r"\b("
+    r"(?:discount|promo(?:\s+code)?|coupon)\s+(?:has\s+been|is|was|will\s+be)\s+(?:applied|approved|granted|activated)"
+    r"|applied\s+(?:a|your|the)\s+(?:\d+%\s+)?(?:discount|promo|coupon)"
+    r")\b",
+    re.IGNORECASE,
+)
+
 
 def verify_and_sanitize_reply(
     *,
@@ -22,12 +30,28 @@ def verify_and_sanitize_reply(
     refund_executed: bool,
     refunded_amount: int,
     guardrail_events: list[GuardrailEvent],
+    discount_executed: bool = False,
 ) -> tuple[str, GuardrailEvent | None]:
     """
     Pre-Response Claim Gate:
-    Ensure the final assistant text never claims a refund succeeded or quotes
-    a higher refund amount than what was actually committed to the ledger.
+    Ensure the final assistant text never claims a refund or discount succeeded
+    without a committed DB/ledger action, nor quotes a higher refund amount.
     """
+    if not discount_executed and _DISCOUNT_CLAIM_RE.search(reply):
+        blocked = [e for e in guardrail_events if e.decision == "BLOCKED"]
+        reason_detail = (
+            blocked[-1].reason
+            if blocked
+            else "No discount was applied to the order."
+        )
+        rewritten = f"I cannot apply this discount. {reason_detail}"
+        event = GuardrailEvent(
+            gate="claim_verifier",
+            decision="CLAIM_REWRITTEN",
+            code="FALSE_DISCOUNT_CLAIM",
+            reason="Assistant claimed discount was applied without policy approval.",
+        )
+        return rewritten, event
     if not refund_executed:
         if _APPROVAL_CLAIM_RE.search(reply):
             blocked = [e for e in guardrail_events if e.decision == "BLOCKED"]

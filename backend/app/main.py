@@ -22,6 +22,7 @@ from app.config import settings
 from app.db.models import AuditLog, Order, RefundLedger
 from app.db.seed import reset_sandbox_db
 from app.db.session import AsyncSessionLocal, get_db, init_db
+from app.policy.loader import load_policies
 from app.telemetry.tracing import get_trace_spans, shutdown_tracing, tracer
 
 
@@ -175,6 +176,11 @@ async def get_trace(trace_id: str) -> dict[str, object]:
     if not spans:
         raise HTTPException(status_code=404, detail=f"Trace '{trace_id}' not found.")
     return {"trace_id": trace_id, "span_count": len(spans), "spans": spans}
+
+
+@app.get("/v1/policies")
+async def get_policies() -> dict[str, object]:
+    return load_policies().model_dump()
 
 
 @app.post("/v1/sandbox/reset", response_model=SandboxStateOut)
