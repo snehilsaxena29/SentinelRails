@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     idempotency_ttl_seconds: int = 86400
     session_history_ttl_seconds: int = 3600
     session_history_max_messages: int = 40
+    otel_exporter_otlp_endpoint: str | None = None
+    otel_service_name: str = "guardrails-engine"
     llm_model: str | None = None
 
 

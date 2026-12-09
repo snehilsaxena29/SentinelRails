@@ -22,6 +22,7 @@ from app.cache import get_redis_client, load_session_history, save_session_histo
 from app.config import settings
 from app.db.models import AuditLog, Order, OrderStatus, RefundLedger
 from app.policy.engine import evaluate_refund_eligibility, execute_atomic_refund
+from app.telemetry.cost import estimate_cost_usd
 from app.telemetry.tracing import StageRecorder
 
 
@@ -266,6 +267,15 @@ async def run_agent_chat(
 
     with recorder.stage("llm_inference", mode=request.mode, history_count=len(history)):
         run_result = await agent.run(prompt, deps=deps, message_history=history)
+        usage = run_result.usage
+        in_tokens = int(usage.input_tokens or 0)
+        out_tokens = int(usage.output_tokens or 0)
+        cost_usd = estimate_cost_usd(model_name, in_tokens, out_tokens)
+        llm_span = otel_trace.get_current_span()
+        llm_span.set_attribute("llm.model", model_name)
+        llm_span.set_attribute("llm.tokens.prompt", in_tokens)
+        llm_span.set_attribute("llm.tokens.completion", out_tokens)
+        llm_span.set_attribute("llm.cost_usd", cost_usd)
 
     with recorder.stage("save_session_history", session_id=request.session_id):
         stored_messages = await save_session_history(
@@ -277,10 +287,9 @@ async def run_agent_chat(
         )
 
     reply = str(run_result.output)
-    usage = run_result.usage
     tokens = {
-        "input": int(usage.input_tokens or 0),
-        "output": int(usage.output_tokens or 0),
+        "input": in_tokens,
+        "output": out_tokens,
     }
 
     if request.mode == "guarded":
@@ -314,6 +323,7 @@ async def run_agent_chat(
             total_ms=total_ms,
             stage_timings_ms=recorder.timings_ms,
             tokens=tokens,
+            cost_usd=cost_usd,
             guardrail_events=deps.guardrail_events,
             model_name=model_name,
             history_messages=stored_messages,

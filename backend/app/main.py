@@ -22,7 +22,7 @@ from app.config import settings
 from app.db.models import AuditLog, Order, RefundLedger
 from app.db.seed import reset_sandbox_db
 from app.db.session import AsyncSessionLocal, get_db, init_db
-from app.telemetry.tracing import tracer
+from app.telemetry.tracing import get_trace_spans, shutdown_tracing, tracer
 
 
 class OrderOut(BaseModel):
@@ -73,6 +73,7 @@ async def lifespan(_app: FastAPI):
         yield
     finally:
         await close_redis_client()
+        shutdown_tracing()
 
 
 app = FastAPI(
@@ -166,6 +167,14 @@ async def delete_agent_session(session_id: str) -> dict[str, str]:
     redis = get_redis_client()
     await clear_session_history(redis, session_id)
     return {"status": "cleared", "session_id": session_id}
+
+
+@app.get("/v1/traces/{trace_id}")
+async def get_trace(trace_id: str) -> dict[str, object]:
+    spans = get_trace_spans(trace_id)
+    if not spans:
+        raise HTTPException(status_code=404, detail=f"Trace '{trace_id}' not found.")
+    return {"trace_id": trace_id, "span_count": len(spans), "spans": spans}
 
 
 @app.post("/v1/sandbox/reset", response_model=SandboxStateOut)

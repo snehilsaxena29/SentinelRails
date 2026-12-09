@@ -28,6 +28,7 @@ class ChatMeta(BaseModel):
     total_ms: float
     stage_timings_ms: dict[str, float]
     tokens: dict[str, int]
+    cost_usd: float = 0.0
     guardrail_events: list[GuardrailEvent]
     model_name: str
     history_messages: int = 0
