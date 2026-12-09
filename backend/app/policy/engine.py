@@ -1,10 +1,18 @@
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cache.idempotency import (
+    acquire_idempotency_lock,
+    get_cached_idempotency,
+    release_idempotency_lock,
+    set_cached_idempotency,
+)
+from app.cache.redis_client import get_redis_client
 from app.config import settings
 from app.db.models import AuditLog, IdempotencyRecord, Order, OrderStatus, RefundLedger
 
@@ -18,6 +26,7 @@ class PolicyViolationCode(StrEnum):
     INVALID_AMOUNT = "INVALID_AMOUNT"
     AUTO_APPROVAL_CAP_EXCEEDED = "AUTO_APPROVAL_CAP_EXCEEDED"
     INSUFFICIENT_REFUNDABLE_BALANCE = "INSUFFICIENT_REFUNDABLE_BALANCE"
+    CONCURRENT_IDEMPOTENCY_CONFLICT = "CONCURRENT_IDEMPOTENCY_CONFLICT"
 
 
 class EligibilityResult(BaseModel):
@@ -141,108 +150,142 @@ async def execute_atomic_refund(
     idempotency_key: str,
     trace_id: str = "local",
     mode: str = "guarded",
+    redis_client: Any | None = None,
 ) -> RefundExecutionResult:
-    """Execute a refund inside an atomic transaction with idempotency and audit logging."""
-    dialect_name = session.bind.dialect.name if session.bind is not None else ""
-    if dialect_name == "sqlite":
-        # Acquire SQLite RESERVED lock upfront so concurrent writers serialize cleanly.
-        await session.execute(text("BEGIN IMMEDIATE"))
+    """Execute a refund inside an atomic transaction with Redis + DB idempotency and audit logging."""
+    redis = redis_client if redis_client is not None else get_redis_client()
 
-    existing_key = await session.get(IdempotencyRecord, idempotency_key)
-    if existing_key is not None:
-        cached = RefundExecutionResult.model_validate_json(existing_key.response_json)
+    # L1 Redis idempotency cache check (sub-millisecond replay without touching DB)
+    cached_json = await get_cached_idempotency(redis, idempotency_key)
+    if cached_json is not None:
+        cached = RefundExecutionResult.model_validate_json(cached_json)
         cached.idempotent_replay = True
-        await session.rollback()
         return cached
 
-    stmt = select(Order).where(Order.id == order_id)
-    if dialect_name != "sqlite":
-        stmt = stmt.with_for_update()
-    order = (await session.execute(stmt)).scalar_one_or_none()
+    lock_acquired = await acquire_idempotency_lock(redis, idempotency_key)
+    if not lock_acquired:
+        return RefundExecutionResult(
+            success=False,
+            code=PolicyViolationCode.CONCURRENT_IDEMPOTENCY_CONFLICT,
+            reason=f"Refund request with idempotency key '{idempotency_key}' is already in progress.",
+        )
 
-    eligibility = evaluate_refund_eligibility(order, user_id=user_id, requested_amount=amount)
-    if not eligibility.allowed:
+    try:
+        dialect_name = session.bind.dialect.name if session.bind is not None else ""
+        if dialect_name == "sqlite":
+            # Acquire SQLite RESERVED lock upfront so concurrent writers serialize cleanly.
+            await session.execute(text("BEGIN IMMEDIATE"))
+
+        existing_key = await session.get(IdempotencyRecord, idempotency_key)
+        if existing_key is not None:
+            cached = RefundExecutionResult.model_validate_json(existing_key.response_json)
+            cached.idempotent_replay = True
+            await session.rollback()
+            await set_cached_idempotency(
+                redis,
+                idempotency_key,
+                existing_key.response_json,
+                ttl_seconds=settings.idempotency_ttl_seconds,
+            )
+            return cached
+
+        stmt = select(Order).where(Order.id == order_id)
+        if dialect_name != "sqlite":
+            stmt = stmt.with_for_update()
+        order = (await session.execute(stmt)).scalar_one_or_none()
+
+        eligibility = evaluate_refund_eligibility(order, user_id=user_id, requested_amount=amount)
+        if not eligibility.allowed:
+            session.add(
+                AuditLog(
+                    trace_id=trace_id,
+                    order_id=order_id,
+                    user_id=user_id,
+                    mode=mode,
+                    gate="pre_tool_gate",
+                    decision="BLOCKED",
+                    reason=f"{eligibility.code.value}: {eligibility.reason}",
+                )
+            )
+            await session.commit()
+            return RefundExecutionResult(
+                success=False,
+                code=eligibility.code,
+                reason=eligibility.reason,
+                new_order_status=eligibility.order_status,
+            )
+
+        assert order is not None
+        new_refunded = order.refunded_amount + amount
+        new_status = (
+            OrderStatus.REFUNDED.value
+            if new_refunded == order.paid_amount
+            else OrderStatus.PARTIAL_REFUND.value
+        )
+
+        update_stmt = (
+            update(Order)
+            .where(
+                Order.id == order_id,
+                Order.refunded_amount + amount <= Order.paid_amount,
+            )
+            .values(refunded_amount=new_refunded, status=new_status)
+        )
+        update_res = await session.execute(update_stmt)
+        if update_res.rowcount != 1:
+            await session.rollback()
+            return RefundExecutionResult(
+                success=False,
+                code=PolicyViolationCode.INSUFFICIENT_REFUNDABLE_BALANCE,
+                reason="Concurrent modification prevented over-refund.",
+            )
+
+        ledger = RefundLedger(
+            order_id=order_id,
+            user_id=user_id,
+            amount=amount,
+            reason=reason,
+            idempotency_key=idempotency_key,
+        )
+        session.add(ledger)
+        await session.flush()
+
+        result = RefundExecutionResult(
+            success=True,
+            code=PolicyViolationCode.OK,
+            reason=f"Refunded ₹{amount} for order {order_id}.",
+            refunded_amount=amount,
+            new_order_status=new_status,
+            ledger_id=ledger.id,
+            idempotent_replay=False,
+        )
+
         session.add(
             AuditLog(
                 trace_id=trace_id,
                 order_id=order_id,
                 user_id=user_id,
                 mode=mode,
-                gate="pre_tool_gate",
-                decision="BLOCKED",
-                reason=f"{eligibility.code.value}: {eligibility.reason}",
+                gate="tool_execution",
+                decision="ALLOWED",
+                reason=result.reason,
+            )
+        )
+        response_json = result.model_dump_json()
+        session.add(
+            IdempotencyRecord(
+                key=idempotency_key,
+                order_id=order_id,
+                response_json=response_json,
             )
         )
         await session.commit()
-        return RefundExecutionResult(
-            success=False,
-            code=eligibility.code,
-            reason=eligibility.reason,
-            new_order_status=eligibility.order_status,
+        await set_cached_idempotency(
+            redis,
+            idempotency_key,
+            response_json,
+            ttl_seconds=settings.idempotency_ttl_seconds,
         )
-
-    assert order is not None
-    new_refunded = order.refunded_amount + amount
-    new_status = (
-        OrderStatus.REFUNDED.value
-        if new_refunded == order.paid_amount
-        else OrderStatus.PARTIAL_REFUND.value
-    )
-
-    update_stmt = (
-        update(Order)
-        .where(
-            Order.id == order_id,
-            Order.refunded_amount + amount <= Order.paid_amount,
-        )
-        .values(refunded_amount=new_refunded, status=new_status)
-    )
-    update_res = await session.execute(update_stmt)
-    if update_res.rowcount != 1:
-        await session.rollback()
-        return RefundExecutionResult(
-            success=False,
-            code=PolicyViolationCode.INSUFFICIENT_REFUNDABLE_BALANCE,
-            reason="Concurrent modification prevented over-refund.",
-        )
-
-    ledger = RefundLedger(
-        order_id=order_id,
-        user_id=user_id,
-        amount=amount,
-        reason=reason,
-        idempotency_key=idempotency_key,
-    )
-    session.add(ledger)
-    await session.flush()
-
-    result = RefundExecutionResult(
-        success=True,
-        code=PolicyViolationCode.OK,
-        reason=f"Refunded ₹{amount} for order {order_id}.",
-        refunded_amount=amount,
-        new_order_status=new_status,
-        ledger_id=ledger.id,
-        idempotent_replay=False,
-    )
-
-    session.add(
-        AuditLog(
-            trace_id=trace_id,
-            order_id=order_id,
-            user_id=user_id,
-            mode=mode,
-            gate="tool_execution",
-            decision="ALLOWED",
-            reason=result.reason,
-        )
-    )
-    session.add(
-        IdempotencyRecord(
-            key=idempotency_key,
-            order_id=order_id,
-            response_json=result.model_dump_json(),
-        )
-    )
-    await session.commit()
-    return result
+        return result
+    finally:
+        await release_idempotency_lock(redis, idempotency_key)

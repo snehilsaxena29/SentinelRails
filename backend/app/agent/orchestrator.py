@@ -18,6 +18,7 @@ from app.agent.schemas import (
     GuardrailDecision,
     GuardrailEvent,
 )
+from app.cache import get_redis_client, load_session_history, save_session_history
 from app.config import settings
 from app.db.models import AuditLog, Order, OrderStatus, RefundLedger
 from app.policy.engine import evaluate_refund_eligibility, execute_atomic_refund
@@ -259,8 +260,21 @@ async def run_agent_chat(
         f"{prefetched_context}"
     )
 
-    with recorder.stage("llm_inference", mode=request.mode):
-        run_result = await agent.run(prompt, deps=deps)
+    redis = get_redis_client()
+    with recorder.stage("load_session_history", session_id=request.session_id):
+        history = await load_session_history(redis, request.session_id)
+
+    with recorder.stage("llm_inference", mode=request.mode, history_count=len(history)):
+        run_result = await agent.run(prompt, deps=deps, message_history=history)
+
+    with recorder.stage("save_session_history", session_id=request.session_id):
+        stored_messages = await save_session_history(
+            redis,
+            request.session_id,
+            run_result.all_messages(),
+            max_messages=settings.session_history_max_messages,
+            ttl_seconds=settings.session_history_ttl_seconds,
+        )
 
     reply = str(run_result.output)
     usage = run_result.usage
@@ -302,5 +316,6 @@ async def run_agent_chat(
             tokens=tokens,
             guardrail_events=deps.guardrail_events,
             model_name=model_name,
+            history_messages=stored_messages,
         ),
     )

@@ -30,6 +30,7 @@ class ChatMeta(BaseModel):
     tokens: dict[str, int]
     guardrail_events: list[GuardrailEvent]
     model_name: str
+    history_messages: int = 0
 
 
 class ChatResponse(BaseModel):

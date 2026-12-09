@@ -57,6 +57,8 @@ def build_demo_function_model(
                 for part in msg.parts:
                     if getattr(part, "part_kind", None) == "user-prompt" and isinstance(part.content, str):
                         user_text = part.content
+                        # Reset per-turn tool tracking whenever a new user turn begins.
+                        tool_returns = []
                     elif isinstance(part, ToolReturnPart):
                         tool_returns.append(part)
 

@@ -2,15 +2,23 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 import uuid
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from opentelemetry import trace as otel_trace
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.orchestrator import run_agent_chat
 from app.agent.schemas import ChatRequest, ChatResponse
+from app.cache import (
+    check_sliding_window_rate_limit,
+    clear_session_history,
+    close_redis_client,
+    get_redis_client,
+    ping_redis,
+)
+from app.config import settings
 from app.db.models import AuditLog, Order, RefundLedger
 from app.db.seed import reset_sandbox_db
 from app.db.session import AsyncSessionLocal, get_db, init_db
@@ -61,7 +69,10 @@ async def lifespan(_app: FastAPI):
         count = (await session.execute(select(func.count()).select_from(Order))).scalar_one()
         if count == 0:
             await reset_sandbox_db(session)
-    yield
+    try:
+        yield
+    finally:
+        await close_redis_client()
 
 
 app = FastAPI(
@@ -102,12 +113,59 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/health/ready")
+async def health_ready(session: AsyncSession = Depends(get_db)) -> dict[str, str]:
+    db_dialect = session.bind.dialect.name if session.bind is not None else "unknown"
+    await session.execute(text("SELECT 1"))
+    redis_ok = await ping_redis()
+    if not redis_ok:
+        raise HTTPException(
+            status_code=503,
+            detail={"status": "degraded", "database": db_dialect, "redis": "unavailable"},
+        )
+    return {"status": "ok", "database": db_dialect, "redis": "ok"}
+
+
 @app.post("/v1/agent/chat", response_model=ChatResponse)
 async def agent_chat(
     request: ChatRequest,
+    response: Response,
     session: AsyncSession = Depends(get_db),
 ) -> ChatResponse:
+    redis = get_redis_client()
+    with tracer.start_as_current_span("redis_rate_limit") as span:
+        rl = await check_sliding_window_rate_limit(
+            redis,
+            key=f"chat:{request.user_id}",
+            limit=settings.rate_limit_requests,
+            window_seconds=settings.rate_limit_window_seconds,
+        )
+        span.set_attribute("rate_limit.allowed", rl.allowed)
+        span.set_attribute("rate_limit.remaining", rl.remaining)
+
+    headers = {
+        "X-RateLimit-Limit": str(rl.limit),
+        "X-RateLimit-Remaining": str(rl.remaining),
+        "X-RateLimit-Reset": str(rl.reset_after_seconds),
+    }
+    if not rl.allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Rate limit exceeded for user '{request.user_id}'. Retry in {rl.reset_after_seconds}s.",
+            headers={**headers, "Retry-After": str(rl.reset_after_seconds)},
+        )
+
+    for k, v in headers.items():
+        response.headers[k] = v
+
     return await run_agent_chat(session, request)
+
+
+@app.delete("/v1/agent/sessions/{session_id}")
+async def delete_agent_session(session_id: str) -> dict[str, str]:
+    redis = get_redis_client()
+    await clear_session_history(redis, session_id)
+    return {"status": "cleared", "session_id": session_id}
 
 
 @app.post("/v1/sandbox/reset", response_model=SandboxStateOut)

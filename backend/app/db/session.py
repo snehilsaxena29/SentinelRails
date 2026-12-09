@@ -25,7 +25,16 @@ def create_engine_and_sessionmaker(
     database_url: str | None = None,
 ) -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
     url = database_url or settings.database_url
-    engine = create_async_engine(url, echo=False, future=True)
+    engine_kwargs: dict[str, object] = {"echo": False, "future": True}
+    if not url.startswith("sqlite"):
+        engine_kwargs.update(
+            {
+                "pool_pre_ping": True,
+                "pool_size": 10,
+                "max_overflow": 20,
+            }
+        )
+    engine = create_async_engine(url, **engine_kwargs)
     _configure_sqlite_pragmas(engine)
     session_maker = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     return engine, session_maker
