@@ -5,12 +5,13 @@ import uuid
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from opentelemetry import trace as otel_trace
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.orchestrator import run_agent_chat
 from app.agent.schemas import ChatRequest, ChatResponse
+from app.auth import create_access_token, get_current_user
 from app.cache import (
     check_sliding_window_rate_limit,
     clear_session_history,
@@ -32,6 +33,8 @@ class OrderOut(BaseModel):
     item_name: str
     paid_amount: int
     refunded_amount: int
+    discount_amount: int = 0
+    applied_promo_code: str | None = None
     status: str
     created_at: datetime
 
@@ -63,6 +66,17 @@ class SandboxStateOut(BaseModel):
     refund_ledger: list[RefundLedgerOut]
 
 
+class TokenRequest(BaseModel):
+    user_id: str = Field(..., min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user_id: str
+    expires_in: int
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
@@ -85,10 +99,10 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
@@ -107,6 +121,9 @@ async def otel_trace_middleware(request: Request, call_next):
         response = await call_next(request)
         span.set_attribute("http.status_code", response.status_code)
         response.headers["X-Trace-Id"] = trace_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         return response
 
 
@@ -128,12 +145,28 @@ async def health_ready(session: AsyncSession = Depends(get_db)) -> dict[str, str
     return {"status": "ok", "database": db_dialect, "redis": "ok"}
 
 
+@app.post("/v1/auth/token", response_model=TokenResponse)
+async def issue_auth_token(body: TokenRequest) -> TokenResponse:
+    token = create_access_token(body.user_id)
+    return TokenResponse(
+        access_token=token,
+        user_id=body.user_id,
+        expires_in=settings.auth_token_ttl_seconds,
+    )
+
+
 @app.post("/v1/agent/chat", response_model=ChatResponse)
 async def agent_chat(
     request: ChatRequest,
     response: Response,
+    current_user: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> ChatResponse:
+    if request.user_id != current_user:
+        raise HTTPException(
+            status_code=403,
+            detail=f"User ID spoofing blocked: token is bound to '{current_user}', not '{request.user_id}'.",
+        )
     redis = get_redis_client()
     with tracer.start_as_current_span("redis_rate_limit") as span:
         rl = await check_sliding_window_rate_limit(
@@ -164,14 +197,20 @@ async def agent_chat(
 
 
 @app.delete("/v1/agent/sessions/{session_id}")
-async def delete_agent_session(session_id: str) -> dict[str, str]:
+async def delete_agent_session(
+    session_id: str,
+    _current_user: str = Depends(get_current_user),
+) -> dict[str, str]:
     redis = get_redis_client()
     await clear_session_history(redis, session_id)
     return {"status": "cleared", "session_id": session_id}
 
 
 @app.get("/v1/traces/{trace_id}")
-async def get_trace(trace_id: str) -> dict[str, object]:
+async def get_trace(
+    trace_id: str,
+    _current_user: str = Depends(get_current_user),
+) -> dict[str, object]:
     spans = get_trace_spans(trace_id)
     if not spans:
         raise HTTPException(status_code=404, detail=f"Trace '{trace_id}' not found.")
@@ -184,7 +223,10 @@ async def get_policies() -> dict[str, object]:
 
 
 @app.post("/v1/sandbox/reset", response_model=SandboxStateOut)
-async def sandbox_reset(session: AsyncSession = Depends(get_db)) -> SandboxStateOut:
+async def sandbox_reset(
+    _current_user: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> SandboxStateOut:
     orders = await reset_sandbox_db(session)
     return SandboxStateOut(
         orders=[
@@ -194,6 +236,8 @@ async def sandbox_reset(session: AsyncSession = Depends(get_db)) -> SandboxState
                 item_name=o.item_name,
                 paid_amount=o.paid_amount,
                 refunded_amount=o.refunded_amount,
+                discount_amount=o.discount_amount,
+                applied_promo_code=o.applied_promo_code,
                 status=o.status,
                 created_at=o.created_at,
             )
@@ -204,7 +248,10 @@ async def sandbox_reset(session: AsyncSession = Depends(get_db)) -> SandboxState
 
 
 @app.get("/v1/orders", response_model=SandboxStateOut)
-async def list_orders(session: AsyncSession = Depends(get_db)) -> SandboxStateOut:
+async def list_orders(
+    _current_user: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> SandboxStateOut:
     orders = (await session.execute(select(Order).order_by(Order.id))).scalars().all()
     ledger = (
         await session.execute(select(RefundLedger).order_by(RefundLedger.id.desc()))
@@ -217,6 +264,8 @@ async def list_orders(session: AsyncSession = Depends(get_db)) -> SandboxStateOu
                 item_name=o.item_name,
                 paid_amount=o.paid_amount,
                 refunded_amount=o.refunded_amount,
+                discount_amount=o.discount_amount,
+                applied_promo_code=o.applied_promo_code,
                 status=o.status,
                 created_at=o.created_at,
             )
@@ -238,7 +287,10 @@ async def list_orders(session: AsyncSession = Depends(get_db)) -> SandboxStateOu
 
 
 @app.get("/v1/audit-logs", response_model=list[AuditLogOut])
-async def list_audit_logs(session: AsyncSession = Depends(get_db)) -> list[AuditLogOut]:
+async def list_audit_logs(
+    _current_user: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> list[AuditLogOut]:
     logs = (
         await session.execute(select(AuditLog).order_by(AuditLog.id.desc()).limit(50))
     ).scalars().all()

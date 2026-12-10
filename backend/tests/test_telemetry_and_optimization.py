@@ -5,6 +5,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.agent.orchestrator import run_agent_chat
 from app.agent.schemas import ChatRequest
+from app.auth import create_access_token
 from app.db.seed import reset_sandbox_db
 from app.db.session import create_engine_and_sessionmaker, get_db, init_db
 from app.main import app
@@ -26,7 +27,8 @@ async def telemetry_env(tmp_path: Path):
 
     app.dependency_overrides[get_db] = override_get_db
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
+    headers = {"Authorization": f"Bearer {create_access_token('user_1')}"}
+    async with AsyncClient(transport=transport, base_url="http://test", headers=headers) as client:
         yield client, session_maker
     app.dependency_overrides.clear()
     await engine.dispose()

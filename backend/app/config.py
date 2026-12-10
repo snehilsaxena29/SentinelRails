@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     session_history_max_messages: int = 40
     otel_exporter_otlp_endpoint: str | None = None
     otel_service_name: str = "guardrails-engine"
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    auth_secret_key: str = "dev-sentinelrails-secret-change-in-prod"
+    auth_token_ttl_seconds: int = 3600
+    llm_timeout_seconds: float = 30.0
     llm_model: str | None = None
 
 

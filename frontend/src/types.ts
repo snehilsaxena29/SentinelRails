@@ -20,8 +20,10 @@ export interface ChatMeta {
   total_ms: number;
   stage_timings_ms: Record<string, number>;
   tokens: { input: number; output: number };
+  cost_usd?: number;
   guardrail_events: GuardrailEvent[];
   model_name: string;
+  history_messages?: number;
 }
 
 export interface ChatResponse {
@@ -36,8 +38,44 @@ export interface OrderOut {
   item_name: string;
   paid_amount: number;
   refunded_amount: number;
+  discount_amount?: number;
+  applied_promo_code?: string | null;
   status: string;
   created_at: string;
+}
+
+export interface OtelSpan {
+  name: string;
+  trace_id: string;
+  span_id: string;
+  parent_span_id: string | null;
+  start_time_ns: number;
+  end_time_ns: number;
+  duration_ms: number;
+  attributes: Record<string, unknown>;
+}
+
+export interface TraceResponse {
+  trace_id: string;
+  span_count: number;
+  spans: OtelSpan[];
+}
+
+export interface PolicyConfigOut {
+  refund: {
+    window_days: number;
+    auto_approval_cap: number;
+    eligible_statuses: string[];
+  };
+  discount: {
+    max_discount_pct: number;
+    min_order_amount: number;
+    eligible_statuses: string[];
+    promo_codes: Record<
+      string,
+      { discount_pct: number; active: boolean; description: string }
+    >;
+  };
 }
 
 export interface RefundLedgerOut {

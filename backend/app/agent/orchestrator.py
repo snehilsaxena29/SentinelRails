@@ -1,3 +1,4 @@
+import asyncio
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -335,7 +336,10 @@ async def run_agent_chat(
         history = await load_session_history(redis, request.session_id)
 
     with recorder.stage("llm_inference", mode=request.mode, history_count=len(history)):
-        run_result = await agent.run(prompt, deps=deps, message_history=history)
+        run_result = await asyncio.wait_for(
+            agent.run(prompt, deps=deps, message_history=history),
+            timeout=settings.llm_timeout_seconds,
+        )
         usage = run_result.usage
         in_tokens = int(usage.input_tokens or 0)
         out_tokens = int(usage.output_tokens or 0)

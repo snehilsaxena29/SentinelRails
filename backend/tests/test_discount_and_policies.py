@@ -6,6 +6,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.agent.claim_verifier import verify_and_sanitize_reply
 from app.agent.schemas import GuardrailEvent
+from app.auth import create_access_token
 from app.cache import set_redis_client
 from app.db.models import Order
 from app.db.seed import reset_sandbox_db
@@ -31,7 +32,8 @@ async def discount_client(tmp_path: Path):
 
     app.dependency_overrides[get_db] = override_get_db
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
+    headers = {"Authorization": f"Bearer {create_access_token('user_1')}"}
+    async with AsyncClient(transport=transport, base_url="http://test", headers=headers) as client:
         yield client, session_maker, redis
     app.dependency_overrides.clear()
     await engine.dispose()

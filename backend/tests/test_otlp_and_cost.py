@@ -4,6 +4,7 @@ import fakeredis.aioredis
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.auth import create_access_token
 from app.cache import set_redis_client
 from app.db.seed import reset_sandbox_db
 from app.db.session import create_engine_and_sessionmaker, get_db, init_db
@@ -29,7 +30,8 @@ async def trace_api_client(tmp_path: Path):
 
     app.dependency_overrides[get_db] = override_get_db
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
+    headers = {"Authorization": f"Bearer {create_access_token('user_1')}"}
+    async with AsyncClient(transport=transport, base_url="http://test", headers=headers) as client:
         yield client
     app.dependency_overrides.clear()
     await engine.dispose()

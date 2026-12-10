@@ -4,6 +4,7 @@ import fakeredis.aioredis
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.auth import create_access_token
 from app.cache import (
     acquire_idempotency_lock,
     check_sliding_window_rate_limit,
@@ -43,7 +44,8 @@ async def api_client_with_redis(tmp_path: Path, isolated_redis):
 
     app.dependency_overrides[get_db] = override_get_db
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
+    headers = {"Authorization": f"Bearer {create_access_token('user_1')}"}
+    async with AsyncClient(transport=transport, base_url="http://test", headers=headers) as client:
         yield client, isolated_redis
     app.dependency_overrides.clear()
     await engine.dispose()

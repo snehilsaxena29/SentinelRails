@@ -41,6 +41,8 @@ services:
       - DATABASE_URL=${DATABASE_URL:-postgresql+asyncpg://guardrails:guardrails@postgres:5432/guardrails}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
       - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318/v1/traces}
+      - CORS_ORIGINS=${CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}
+      - AUTH_SECRET_KEY=${AUTH_SECRET_KEY:-dev-sentinelrails-secret-change-in-prod}
       - LLM_MODEL=${LLM_MODEL:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
