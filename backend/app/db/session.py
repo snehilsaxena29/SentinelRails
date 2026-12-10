@@ -1,6 +1,6 @@
 from collections.abc import AsyncGenerator
 
-from sqlalchemy import event
+from sqlalchemy import event, inspect, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import settings
@@ -47,6 +47,18 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
     eng = target_engine or engine
     async with eng.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Backfill new columns on pre-existing local SQLite/Postgres databases.
+        existing_cols = await conn.run_sync(
+            lambda sync_conn: {c["name"] for c in inspect(sync_conn).get_columns("orders")}
+        )
+        if "discount_amount" not in existing_cols:
+            await conn.execute(
+                text("ALTER TABLE orders ADD COLUMN discount_amount INTEGER NOT NULL DEFAULT 0")
+            )
+        if "applied_promo_code" not in existing_cols:
+            await conn.execute(
+                text("ALTER TABLE orders ADD COLUMN applied_promo_code VARCHAR(64)")
+            )
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
