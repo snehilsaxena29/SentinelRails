@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.config import settings
 from app.db.models import Base
+from app.db.session import _normalize_database_url
 
 config = context.config
 if config.config_file_name is not None:
@@ -20,11 +21,12 @@ target_metadata = Base.metadata
 
 def get_url() -> str:
     x_args = context.get_x_argument(as_dictionary=True)
-    return (
+    raw = (
         x_args.get("sqlalchemy.url")
         or config.get_main_option("sqlalchemy.url")
         or settings.database_url
     )
+    return _normalize_database_url(raw)
 
 
 def run_migrations_offline() -> None:

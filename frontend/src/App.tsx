@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Database,
   HelpCircle,
-  Play,
   RotateCcw,
   Send,
   Shield,
@@ -226,15 +225,21 @@ export default function App() {
   };
 
   useEffect(() => {
-    checkHealth().then(async (ok) => {
+    const syncHealth = async () => {
+      const ok = await checkHealth(2000);
       setApiOnline(ok);
       if (ok) {
-        await loginAsUser("user_1").catch(() => undefined);
-        refreshDb();
+        setReplayMode(false);
+        await loginAsUser(userId).catch(() => undefined);
+        await refreshDb();
       } else {
         setReplayMode(true);
       }
-    });
+    };
+
+    syncHealth();
+    const interval = setInterval(syncHealth, 8000);
+    return () => clearInterval(interval);
   }, []);
 
   const executeTurn = async (params: {
@@ -408,17 +413,26 @@ export default function App() {
               </button>
             </div>
 
-            <button
-              onClick={() => setReplayMode((r) => !r)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 transition ${
+            {/* Automatic Live / Fallback Status Pill */}
+            <div
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-2 ${
                 replayMode
-                  ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                  : "bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500"
+                  ? "bg-amber-500/10 text-amber-300 border-amber-500/30"
+                  : "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
               }`}
+              title="Automatically uses Live API when healthy (<2s), or falls back to Offline Replay"
             >
-              <Play className="w-3.5 h-3.5" />
-              {replayMode ? "Offline Replay" : apiOnline ? "Live API" : "API Offline"}
-            </button>
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  replayMode ? "bg-amber-400" : "bg-emerald-400 animate-pulse"
+                }`}
+              />
+              {replayMode
+                ? "Auto-Replay (API >2s / Offline)"
+                : apiOnline
+                ? "Live API"
+                : "Connecting..."}
+            </div>
 
             <button
               onClick={handleReset}

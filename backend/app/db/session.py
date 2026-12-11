@@ -21,10 +21,19 @@ def _configure_sqlite_pragmas(engine: AsyncEngine) -> None:
         cursor.close()
 
 
+def _normalize_database_url(url: str) -> str:
+    """Ensure cloud Postgres URLs (postgres:// or postgresql://) use asyncpg."""
+    if url.startswith("postgres://"):
+        return "postgresql+asyncpg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://") and "+asyncpg" not in url:
+        return "postgresql+asyncpg://" + url[len("postgresql://") :]
+    return url
+
+
 def create_engine_and_sessionmaker(
     database_url: str | None = None,
 ) -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
-    url = database_url or settings.database_url
+    url = _normalize_database_url(database_url or settings.database_url)
     engine_kwargs: dict[str, object] = {"echo": False, "future": True}
     if not url.startswith("sqlite"):
         engine_kwargs.update(

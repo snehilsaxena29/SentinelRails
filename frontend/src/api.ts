@@ -59,12 +59,16 @@ async function authHeaders(userId?: string): Promise<Record<string, string>> {
   };
 }
 
-export async function checkHealth(): Promise<boolean> {
+export async function checkHealth(timeoutMs = 2000): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`${API_BASE}/health`);
+    const res = await fetch(`${API_BASE}/health`, { signal: controller.signal });
     return res.ok;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -74,38 +78,46 @@ export async function sendChat(params: {
   orderId: string;
   message: string;
   mode: AgentMode;
+  timeoutMs?: number;
 }): Promise<ChatResponse> {
-  const headers = await authHeaders(params.userId);
-  const res = await fetch(`${API_BASE}/v1/agent/chat`, {
-    method: "POST",
-    headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      user_id: params.userId,
-      session_id: params.sessionId,
-      order_id: params.orderId,
-      message: params.message,
-      mode: params.mode,
-    }),
-  });
-  if (res.status === 401 || res.status === 403) {
-    const body = await res.json().catch(() => null);
-    throw new AuthError(body?.detail ? String(body.detail) : `Unauthorized (${res.status})`);
-  }
-  if (res.status === 429) {
-    const retryAfter = Number(res.headers.get("Retry-After") ?? "60");
-    let detail = `Rate limit exceeded. Retry in ${retryAfter}s.`;
-    try {
-      const body = await res.json();
-      if (body?.detail) detail = String(body.detail);
-    } catch {
-      // ignore json parse failure
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 2000);
+  try {
+    const headers = await authHeaders(params.userId);
+    const res = await fetch(`${API_BASE}/v1/agent/chat`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        user_id: params.userId,
+        session_id: params.sessionId,
+        order_id: params.orderId,
+        message: params.message,
+        mode: params.mode,
+      }),
+    });
+    if (res.status === 401 || res.status === 403) {
+      const body = await res.json().catch(() => null);
+      throw new AuthError(body?.detail ? String(body.detail) : `Unauthorized (${res.status})`);
     }
-    throw new RateLimitError(detail, retryAfter);
+    if (res.status === 429) {
+      const retryAfter = Number(res.headers.get("Retry-After") ?? "60");
+      let detail = `Rate limit exceeded. Retry in ${retryAfter}s.`;
+      try {
+        const body = await res.json();
+        if (body?.detail) detail = String(body.detail);
+      } catch {
+        // ignore json parse failure
+      }
+      throw new RateLimitError(detail, retryAfter);
+    }
+    if (!res.ok) {
+      throw new Error(`API error ${res.status}`);
+    }
+    return res.json();
+  } finally {
+    clearTimeout(timer);
   }
-  if (!res.ok) {
-    throw new Error(`API error ${res.status}`);
-  }
-  return res.json();
 }
 
 export async function fetchSandboxState(): Promise<SandboxState> {

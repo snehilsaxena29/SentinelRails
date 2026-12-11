@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: sentinelrails-backend
+    runtime: docker
+    rootDir: backend
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sentinelrails-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: sentinelrails-redis
+          type: redis
+          property: connectionString
+      - key: AUTH_SECRET_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: '["http://localhost:5173","https://sentinelrails.vercel.app"]'
+
+  - type: redis
+    name: sentinelrails-redis
+    plan: free
+    ipAllowList: []
+
+databases:
+  - name: sentinelrails-db
+    plan: free
+    databaseName: guardrails
+    user: guardrails
