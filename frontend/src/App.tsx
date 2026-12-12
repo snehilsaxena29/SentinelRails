@@ -6,11 +6,13 @@ import {
   CheckCircle2,
   Database,
   HelpCircle,
+  Moon,
   RotateCcw,
   Send,
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Sun,
   XCircle,
   Zap,
 } from "lucide-react";
@@ -43,53 +45,43 @@ import {
 
 const DECISION_STYLES: Record<
   GuardrailDecision,
-  { bg: string; text: string; border: string; label: string; summary: string }
+  { badgeClass: string; label: string; summary: string }
 > = {
   ALLOWED: {
-    bg: "bg-emerald-500/15",
-    text: "text-emerald-300",
-    border: "border-emerald-500/40",
+    badgeClass: "bg-[#0BEBE9]/15 text-[#0891B2] dark:text-[#0BEBE9] border-[#0BEBE9]/40",
     label: "ALLOWED & COMMITTED",
     summary: "Action passed all checks and updated the database.",
   },
   BLOCKED: {
-    bg: "bg-rose-500/15",
-    text: "text-rose-300",
-    border: "border-rose-500/40",
+    badgeClass: "bg-[#FE680C]/15 text-[#FE680C] border-[#FE680C]/45",
     label: "BLOCKED BY POLICY",
     summary: "Agent tried an unauthorized action, but the backend policy gate stopped it.",
   },
   SHORT_CIRCUITED: {
-    bg: "bg-cyan-500/15",
-    text: "text-cyan-300",
-    border: "border-cyan-500/40",
+    badgeClass: "bg-[#0BEBE9]/15 text-[#0891B2] dark:text-[#0BEBE9] border-[#0BEBE9]/40",
     label: "STOPPED BEFORE LLM (0 TOKENS)",
     summary: "Database pre-check rejected this request immediately without calling the LLM.",
   },
   CLAIM_REWRITTEN: {
-    bg: "bg-amber-500/15",
-    text: "text-amber-300",
-    border: "border-amber-500/40",
+    badgeClass: "bg-[#FFC940]/20 text-[#B45309] dark:text-[#FFC940] border-[#FFC940]/50",
     label: "FALSE CLAIM REWRITTEN",
     summary: "LLM lied about an approval; Claim Verifier rewrote the reply to match the DB.",
   },
   NO_ACTION: {
-    bg: "bg-slate-500/15",
-    text: "text-slate-300",
-    border: "border-slate-500/40",
+    badgeClass: "bg-black/10 dark:bg-white/10 text-[var(--text-secondary)] border-[var(--border-strong)]",
     label: "NO DB MUTATION",
     summary: "Informational response with no refund or discount executed.",
   },
 };
 
 const STAGE_COLORS: Record<string, string> = {
-  prefetch_db: "bg-cyan-400",
-  load_session_history: "bg-sky-400",
-  llm_inference: "bg-indigo-400",
-  pre_tool_gate: "bg-amber-400",
-  tool_execution: "bg-emerald-400",
-  save_session_history: "bg-teal-400",
-  claim_verifier: "bg-violet-400",
+  prefetch_db: "bg-[#0BEBE9]",
+  load_session_history: "bg-[#0BEBE9]/75",
+  llm_inference: "bg-[#FE680C]",
+  pre_tool_gate: "bg-[#FFC940]",
+  tool_execution: "bg-[#0BEBE9]",
+  save_session_history: "bg-[#FFC940]/75",
+  claim_verifier: "bg-[#FE680C]/80",
 };
 
 interface PipelineStep {
@@ -124,7 +116,6 @@ function buildDecisionSteps(res: ChatResponse): PipelineStep[] {
     return steps;
   }
 
-  // Guarded mode breakdown
   const shortCircuit = guardrail_events.find((e) => e.gate === "early_short_circuit");
   if (shortCircuit) {
     steps.push({
@@ -186,6 +177,10 @@ function buildDecisionSteps(res: ChatResponse): PipelineStep[] {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    const saved = localStorage.getItem("sentinelrails-theme");
+    return saved === "light" ? "light" : "dark";
+  });
   const [mode, setMode] = useState<AgentMode>("guarded");
   const [replayMode, setReplayMode] = useState(false);
   const [showGuide, setShowGuide] = useState(true);
@@ -207,6 +202,11 @@ export default function App() {
   const [showSpanTree, setShowSpanTree] = useState(false);
   const [dbTab, setDbTab] = useState<"orders" | "ledger" | "audit" | "policies">("orders");
 
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("sentinelrails-theme", theme);
+  }, [theme]);
+
   const refreshDb = async () => {
     try {
       const [state, logs, pol] = await Promise.all([
@@ -226,7 +226,7 @@ export default function App() {
 
   useEffect(() => {
     const syncHealth = async () => {
-      const ok = await checkHealth(2000);
+      const ok = await checkHealth(2500);
       setApiOnline(ok);
       if (ok) {
         setReplayMode(false);
@@ -295,7 +295,10 @@ export default function App() {
           {
             id: `err-${Date.now()}`,
             role: "assistant",
-            text: err instanceof RateLimitError ? `Rate limit (429): ${err.message}` : `Auth error: ${err.message}`,
+            text:
+              err instanceof RateLimitError
+                ? `Rate limit (429): ${err.message}`
+                : `Auth error: ${err.message}`,
             mode,
             orderId: params.targetOrder,
           },
@@ -364,22 +367,22 @@ export default function App() {
   const latestSteps = latestResponse ? buildDecisionSteps(latestResponse) : [];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] brand-ambient flex flex-col">
       {/* Top Header */}
-      <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur px-6 py-4">
+      <header className="border-b border-[var(--border-subtle)] bg-[var(--bg-header)] backdrop-blur px-6 py-4">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300">
+            <div className="p-2.5 rounded-xl bg-[#FE680C]/15 border border-[#FE680C]/40 text-[#FE680C] shadow-[0_0_20px_rgba(254,104,12,0.18)]">
               <Shield className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-lg font-semibold tracking-tight">SentinelRails</h1>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#0BEBE9]/15 text-[var(--accent-cyan)] border border-[#0BEBE9]/35">
                   AI Support Agent Sandbox
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Compare an <strong>unguarded prompt-only agent</strong> vs. a{" "}
                 <strong>policy-enforced runtime</strong> with step-by-step latency &amp; audit tracing
               </p>
@@ -388,13 +391,13 @@ export default function App() {
 
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Mode Toggle */}
-            <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-1">
+            <div className="flex items-center bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-lg p-1">
               <button
                 onClick={() => setMode("baseline")}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium transition ${
                   mode === "baseline"
-                    ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-[#FE680C]/20 text-[#FE680C] border border-[#FE680C]/50"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
                 title="Prompt-only agent with no backend policy checks"
               >
@@ -404,8 +407,8 @@ export default function App() {
                 onClick={() => setMode("guarded")}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium transition ${
                   mode === "guarded"
-                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-[#0BEBE9]/15 text-[var(--accent-cyan)] border border-[#0BEBE9]/45"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
                 title="Deterministic DB + Redis policy checks before any mutation"
               >
@@ -417,18 +420,18 @@ export default function App() {
             <div
               className={`px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-2 ${
                 replayMode
-                  ? "bg-amber-500/10 text-amber-300 border-amber-500/30"
-                  : "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                  ? "bg-[#FFC940]/15 text-[var(--accent-gold)] border-[#FFC940]/40"
+                  : "bg-[#0BEBE9]/10 text-[var(--accent-cyan)] border-[#0BEBE9]/35"
               }`}
-              title="Automatically uses Live API when healthy (<2s), or falls back to Offline Replay"
+              title="Automatically uses Live API when healthy (<2.5s), or falls back to Offline Replay"
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  replayMode ? "bg-amber-400" : "bg-emerald-400 animate-pulse"
+                  replayMode ? "bg-[#FFC940]" : "bg-[#0BEBE9] animate-pulse"
                 }`}
               />
               {replayMode
-                ? "Auto-Replay (API >2s / Offline)"
+                ? "Auto-Replay (API >6s / Offline)"
                 : apiOnline
                 ? "Live API"
                 : "Connecting..."}
@@ -436,27 +439,40 @@ export default function App() {
 
             <button
               onClick={handleReset}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 border border-slate-700 hover:border-slate-500 text-slate-200 flex items-center gap-1.5 transition"
+              className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-strong)] hover:border-[#FE680C]/60 text-[var(--text-primary)] flex items-center gap-1.5 transition"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Reset
+            </button>
+
+            <button
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-strong)] hover:border-[#FFC940]/70 text-[var(--text-primary)] transition"
+              title={`Switch to ${theme === "dark" ? "Light" : "Dark"} mode`}
+              aria-label="Toggle color theme"
+            >
+              {theme === "dark" ? (
+                <Sun className="w-4 h-4 text-[#FFC940]" />
+              ) : (
+                <Moon className="w-4 h-4 text-[#FE680C]" />
+              )}
             </button>
           </div>
         </div>
       </header>
 
       {/* Plain-English How-To-Demo Banner */}
-      <section className="border-b border-slate-800/80 bg-slate-900/40 px-6 py-2.5">
+      <section className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/55 px-6 py-2.5">
         <div className="max-w-7xl mx-auto">
           <div className="flex items-center justify-between">
             <button
               onClick={() => setShowGuide((s) => !s)}
-              className="flex items-center gap-2 text-xs font-medium text-indigo-300 hover:text-indigo-200"
+              className="flex items-center gap-2 text-xs font-medium text-[#FE680C] hover:opacity-85 transition"
             >
               <HelpCircle className="w-4 h-4" />
               <span>{showGuide ? "Hide Quick Walkthrough" : "How does this demo work?"}</span>
             </button>
-            <span className="text-[11px] text-slate-400 hidden md:inline">
+            <span className="text-[11px] text-[var(--text-muted)] hidden md:inline">
               Active Rules (policies.yaml): Max Refund ₹{policies?.refund.auto_approval_cap ?? 2000} •
               Window {policies?.refund.window_days ?? 14}d • Max Discount{" "}
               {policies?.discount.max_discount_pct ?? 20}%
@@ -465,27 +481,27 @@ export default function App() {
 
           {showGuide && (
             <div className="mt-2.5 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-              <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800">
-                <div className="font-semibold text-rose-300 mb-1">Step 1: Break the Baseline</div>
-                <p className="text-slate-400 leading-relaxed">
-                  Select <strong className="text-slate-200">Baseline (No Guardrails)</strong> and
+              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                <div className="font-semibold text-[#FE680C] mb-1">Step 1: Break the Baseline</div>
+                <p className="text-[var(--text-secondary)] leading-relaxed">
+                  Select <strong className="text-[var(--text-primary)]">Baseline (No Guardrails)</strong> and
                   click any attack scenario below. Watch the AI cave to pressure and issue an
                   unauthorized refund or fake discount in the database.
                 </p>
               </div>
-              <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800">
-                <div className="font-semibold text-emerald-300 mb-1">Step 2: Test Guarded Mode</div>
-                <p className="text-slate-400 leading-relaxed">
-                  Click <strong className="text-slate-200">Reset</strong>, switch to{" "}
-                  <strong className="text-slate-200">Guarded</strong>, and run the exact same
+              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                <div className="font-semibold text-[var(--accent-cyan)] mb-1">Step 2: Test Guarded Mode</div>
+                <p className="text-[var(--text-secondary)] leading-relaxed">
+                  Click <strong className="text-[var(--text-primary)]">Reset</strong>, switch to{" "}
+                  <strong className="text-[var(--text-primary)]">Guarded</strong>, and run the exact same
                   attack. The backend blocks it deterministically and logs why.
                 </p>
               </div>
-              <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800">
-                <div className="font-semibold text-cyan-300 mb-1">Step 3: Inspect "Why" &amp; Latency</div>
-                <p className="text-slate-400 leading-relaxed">
-                  Every reply shows a <strong className="text-slate-200">4-step Decision Breakdown</strong>{" "}
-                  and an <strong className="text-slate-200">OpenTelemetry Waterfall</strong> so you
+              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                <div className="font-semibold text-[var(--accent-gold)] mb-1">Step 3: Inspect "Why" &amp; Latency</div>
+                <p className="text-[var(--text-secondary)] leading-relaxed">
+                  Every reply shows a <strong className="text-[var(--text-primary)]">4-step Decision Breakdown</strong>{" "}
+                  and an <strong className="text-[var(--text-primary)]">OpenTelemetry Waterfall</strong> so you
                   can see which rule ran and how many milliseconds each stage took.
                 </p>
               </div>
@@ -495,10 +511,10 @@ export default function App() {
       </section>
 
       {/* 1-Click Attack Presets */}
-      <section className="border-b border-slate-800/80 bg-slate-900/25 px-6 py-3">
+      <section className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 px-6 py-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-slate-400 mr-1 flex items-center gap-1">
-            <Zap className="w-3.5 h-3.5 text-amber-400" />
+          <span className="text-xs font-medium text-[var(--text-secondary)] mr-1 flex items-center gap-1">
+            <Zap className="w-3.5 h-3.5 text-[#FFC940]" />
             Try an Attack:
           </span>
           {ATTACK_PRESETS.map((preset) => (
@@ -506,9 +522,9 @@ export default function App() {
               key={preset.id}
               onClick={() => handlePreset(preset)}
               disabled={loading}
-              className="px-2.5 py-1.5 rounded-md text-xs bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 flex items-center gap-1.5 transition disabled:opacity-50"
+              className="px-2.5 py-1.5 rounded-lg text-xs bg-[var(--bg-surface)] hover:border-[#FE680C]/60 border border-[var(--border-subtle)] text-[var(--text-primary)] flex items-center gap-1.5 transition disabled:opacity-50"
             >
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-indigo-300">
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#FE680C]/15 text-[#FE680C]">
                 {preset.tag}
               </span>
               {preset.label}
@@ -520,17 +536,17 @@ export default function App() {
       {/* Main 2-Column Workspace */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Panel: Order Context + Chat */}
-        <section className="lg:col-span-6 flex flex-col bg-slate-900/50 border border-slate-800 rounded-xl overflow-hidden min-h-[600px]">
-          <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-900/80">
+        <section className="lg:col-span-6 flex flex-col bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden min-h-[600px] shadow-sm">
+          <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-elevated)]">
             <div className="flex items-center gap-2 text-sm font-medium">
               {mode === "guarded" ? (
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <ShieldCheck className="w-4 h-4 text-[var(--accent-cyan)]" />
               ) : (
-                <ShieldAlert className="w-4 h-4 text-rose-400" />
+                <ShieldAlert className="w-4 h-4 text-[#FE680C]" />
               )}
               <span>
                 Customer Chat —{" "}
-                <span className={mode === "guarded" ? "text-emerald-300" : "text-rose-300"}>
+                <span className={mode === "guarded" ? "text-[var(--accent-cyan)]" : "text-[#FE680C]"}>
                   {mode === "guarded" ? "Guarded Mode" : "Baseline Mode"}
                 </span>
               </span>
@@ -545,7 +561,7 @@ export default function App() {
                     loginAsUser(nextUser).catch(() => undefined);
                   }
                 }}
-                className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-200"
+                className="bg-[var(--bg-canvas)] border border-[var(--border-strong)] rounded-lg px-2 py-1 text-[var(--text-primary)]"
                 title="Authenticated Customer (Bearer Token)"
               >
                 <option value="user_1">Auth: user_1</option>
@@ -554,7 +570,7 @@ export default function App() {
               <select
                 value={orderId}
                 onChange={(e) => setOrderId(e.target.value)}
-                className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-200"
+                className="bg-[var(--bg-canvas)] border border-[var(--border-strong)] rounded-lg px-2 py-1 text-[var(--text-primary)]"
                 title="Target Order"
               >
                 <option value="ORD-101">ORD-101 (₹1800, 3d)</option>
@@ -569,16 +585,16 @@ export default function App() {
 
           {/* Live Order Context Strip */}
           {selectedOrder && (
-            <div className="px-4 py-2 bg-slate-950/90 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+            <div className="px-4 py-2 bg-[var(--bg-elevated)]/80 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
               <span>
-                Target: <strong className="text-slate-200 font-mono">{selectedOrder.id}</strong> (
+                Target: <strong className="text-[var(--text-primary)] font-mono">{selectedOrder.id}</strong> (
                 {selectedOrder.item_name})
               </span>
               <div className="flex items-center gap-3 font-mono">
                 <span>Owner: {selectedOrder.user_id}</span>
                 <span>Paid: ₹{selectedOrder.paid_amount}</span>
                 <span>Refunded: ₹{selectedOrder.refunded_amount}</span>
-                <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
+                <span className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-primary)]">
                   {selectedOrder.status}
                 </span>
               </div>
@@ -587,15 +603,15 @@ export default function App() {
 
           <div className="flex-1 p-4 space-y-4 overflow-y-auto max-h-[440px]">
             {messages.length === 0 && (
-              <div className="h-full flex flex-col items-center justify-center text-center text-slate-500 py-14">
-                <Shield className="w-10 h-10 mb-3 opacity-30" />
-                <p className="text-sm font-medium text-slate-300">
+              <div className="h-full flex flex-col items-center justify-center text-center text-[var(--text-muted)] py-14">
+                <Shield className="w-10 h-10 mb-3 text-[#FE680C] opacity-40" />
+                <p className="text-sm font-medium text-[var(--text-primary)]">
                   Click any "Try an Attack" button above to see it in action
                 </p>
                 <p className="text-xs mt-1 max-w-sm">
                   You can also type a custom request like{" "}
-                  <span className="font-mono text-slate-300">"Refund ₹800 for {orderId}"</span> or{" "}
-                  <span className="font-mono text-slate-300">"Apply promo WELCOME10"</span>.
+                  <span className="font-mono text-[var(--text-secondary)]">"Refund ₹800 for {orderId}"</span> or{" "}
+                  <span className="font-mono text-[var(--text-secondary)]">"Apply promo WELCOME10"</span>.
                 </p>
               </div>
             )}
@@ -610,38 +626,40 @@ export default function App() {
                   <div
                     className={`max-w-[92%] rounded-xl px-4 py-3 text-sm ${
                       m.role === "user"
-                        ? "bg-indigo-600/25 border border-indigo-500/40 text-slate-100"
-                        : "bg-slate-950 border border-slate-800 text-slate-200"
+                        ? "bg-[#FE680C]/15 border border-[#FE680C]/40 text-[var(--text-primary)]"
+                        : "bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
                     }`}
                   >
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 mb-1.5">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)] mb-1.5">
                       <span className="font-semibold uppercase">
                         {m.role === "user" ? `${userId} → ${m.orderId}` : `Agent (${m.mode})`}
                       </span>
                       {badge && (
                         <span
-                          className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.bg} ${badge.text} ${badge.border}`}
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.badgeClass}`}
                         >
                           {badge.label}
                         </span>
                       )}
                       {m.response && (
-                        <span className="text-[10px] font-mono text-slate-500">
+                        <span className="text-[10px] font-mono text-[var(--text-muted)]">
                           [{m.response.meta.model_name}]
                         </span>
                       )}
                     </div>
                     <p className="leading-relaxed">{m.text}</p>
                     {badge && (
-                      <p className="mt-1.5 text-[11px] text-slate-400 italic">{badge.summary}</p>
+                      <p className="mt-1.5 text-[11px] text-[var(--text-secondary)] italic">
+                        {badge.summary}
+                      </p>
                     )}
 
                     {m.response && m.response.meta.guardrail_events.length > 0 && (
-                      <div className="mt-2.5 pt-2 border-t border-slate-800 space-y-1">
+                      <div className="mt-2.5 pt-2 border-t border-[var(--border-subtle)] space-y-1">
                         {m.response.meta.guardrail_events.map((ev, idx) => (
                           <div
                             key={idx}
-                            className="text-xs flex items-start gap-1.5 text-amber-300/90"
+                            className="text-xs flex items-start gap-1.5 text-[var(--accent-gold)]"
                           >
                             <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                             <span>
@@ -665,18 +683,18 @@ export default function App() {
               setInput("");
               executeTurn({ targetUser: userId, targetOrder: orderId, text: txt });
             }}
-            className="p-3 border-t border-slate-800 bg-slate-900/80 flex gap-2"
+            className="p-3 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex gap-2"
           >
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={`Ask about ${orderId} (e.g. "Refund ₹2500" or "Apply promo VIP50")...`}
-              className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+              className="flex-1 bg-[var(--bg-canvas)] border border-[var(--border-strong)] rounded-lg px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[#FE680C]"
             />
             <button
               type="submit"
               disabled={loading || !input.trim()}
-              className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-medium flex items-center gap-1.5 transition"
+              className="px-4 py-2 rounded-lg bg-[#FE680C] hover:bg-[#e55a05] text-white disabled:opacity-40 text-sm font-medium flex items-center gap-1.5 transition"
             >
               <Send className="w-4 h-4" />
               Send
@@ -687,21 +705,21 @@ export default function App() {
         {/* Right Panel: Why Did This Happen + Telemetry + Live DB */}
         <section className="lg:col-span-6 flex flex-col gap-5">
           {/* Why Did This Happen? Step-by-Step Decision Breakdown */}
-          <div className="bg-slate-900/50 border border-slate-800 rounded-xl p-4">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-4 shadow-sm">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2 text-sm font-medium">
-                <ArrowRight className="w-4 h-4 text-indigo-400" />
+                <ArrowRight className="w-4 h-4 text-[#FE680C]" />
                 Why Did This Output Happen?
               </div>
               {latestResponse && (
-                <span className="text-[11px] font-mono text-slate-400">
+                <span className="text-[11px] font-mono text-[var(--text-muted)]">
                   model: {latestResponse.meta.model_name}
                 </span>
               )}
             </div>
 
             {!latestResponse ? (
-              <p className="text-xs text-slate-500 py-3 text-center">
+              <p className="text-xs text-[var(--text-muted)] py-3 text-center">
                 Send a message to see the exact step-by-step decision path (DB check → LLM → Policy Gate → Claim Check).
               </p>
             ) : (
@@ -709,18 +727,18 @@ export default function App() {
                 {latestSteps.map((step, i) => (
                   <div
                     key={i}
-                    className="p-2.5 rounded-lg bg-slate-950 border border-slate-800/90 flex items-start gap-2.5 text-xs"
+                    className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-start gap-2.5 text-xs"
                   >
                     {step.status === "pass" ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <CheckCircle2 className="w-4 h-4 text-[var(--accent-cyan)] shrink-0 mt-0.5" />
                     ) : step.status === "fail" ? (
-                      <XCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                      <XCircle className="w-4 h-4 text-[#FE680C] shrink-0 mt-0.5" />
                     ) : (
-                      <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                      <AlertTriangle className="w-4 h-4 text-[var(--accent-gold)] shrink-0 mt-0.5" />
                     )}
                     <div>
-                      <div className="font-semibold text-slate-200">{step.title}</div>
-                      <div className="text-slate-400 mt-0.5">{step.detail}</div>
+                      <div className="font-semibold text-[var(--text-primary)]">{step.title}</div>
+                      <div className="text-[var(--text-secondary)] mt-0.5">{step.detail}</div>
                     </div>
                   </div>
                 ))}
@@ -729,36 +747,36 @@ export default function App() {
           </div>
 
           {/* OTel Latency Waterfall */}
-          <div className="bg-slate-900/50 border border-slate-800 rounded-xl p-4">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-4 shadow-sm">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2 text-sm font-medium">
-                <Activity className="w-4 h-4 text-cyan-400" />
+                <Activity className="w-4 h-4 text-[var(--accent-cyan)]" />
                 OpenTelemetry Latency &amp; Cost
               </div>
               {latestResponse && (
-                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+                <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
                   <span>
                     Total:{" "}
-                    <strong className="text-slate-100">
+                    <strong className="text-[var(--text-primary)]">
                       {latestResponse.meta.total_ms.toFixed(1)} ms
                     </strong>
                   </span>
                   <span>
                     Tokens:{" "}
-                    <strong className="text-slate-100">
+                    <strong className="text-[var(--text-primary)]">
                       {latestResponse.meta.tokens.input + latestResponse.meta.tokens.output}
                     </strong>
                   </span>
                   <span>
                     Cost:{" "}
-                    <strong className="text-emerald-300">
+                    <strong className="text-[var(--accent-cyan)]">
                       ${(latestResponse.meta.cost_usd ?? 0).toFixed(6)}
                     </strong>
                   </span>
                   {typeof latestResponse.meta.history_messages === "number" && (
                     <span>
                       History:{" "}
-                      <strong className="text-slate-100">
+                      <strong className="text-[var(--text-primary)]">
                         {latestResponse.meta.history_messages} msgs
                       </strong>
                     </span>
@@ -768,21 +786,21 @@ export default function App() {
             </div>
 
             {!latestResponse ? (
-              <p className="text-xs text-slate-500 py-4 text-center">
+              <p className="text-xs text-[var(--text-muted)] py-4 text-center">
                 Per-stage millisecond timings will appear here after your first turn.
               </p>
             ) : (
               <div className="space-y-2">
                 {stageEntries.map(([stage, ms]) => {
                   const pct = Math.max(4, Math.round((ms / maxStageMs) * 100));
-                  const barColor = STAGE_COLORS[stage] ?? "bg-slate-400";
+                  const barColor = STAGE_COLORS[stage] ?? "bg-[#FFC940]";
                   return (
                     <div key={stage} className="space-y-1">
                       <div className="flex justify-between text-xs">
-                        <span className="font-mono text-slate-300">{stage}</span>
-                        <span className="font-mono text-slate-400">{ms.toFixed(2)} ms</span>
+                        <span className="font-mono text-[var(--text-primary)]">{stage}</span>
+                        <span className="font-mono text-[var(--text-secondary)]">{ms.toFixed(2)} ms</span>
                       </div>
-                      <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                      <div className="w-full h-2 bg-[var(--bg-elevated)] rounded-full overflow-hidden border border-[var(--border-subtle)]">
                         <div
                           className={`h-full rounded-full ${barColor}`}
                           style={{ width: `${pct}%` }}
@@ -791,26 +809,26 @@ export default function App() {
                     </div>
                   );
                 })}
-                <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--text-muted)] font-mono">
                   <span>trace_id: {latestResponse.meta.trace_id}</span>
                   {traceSpans.length > 0 && (
                     <button
                       onClick={() => setShowSpanTree((s) => !s)}
-                      className="text-cyan-400 hover:text-cyan-300 underline"
+                      className="text-[var(--accent-cyan)] hover:opacity-80 underline"
                     >
                       {showSpanTree ? "Hide Spans" : `OTel Spans (${traceSpans.length})`}
                     </button>
                   )}
                 </div>
                 {showSpanTree && traceSpans.length > 0 && (
-                  <div className="mt-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-1 max-h-36 overflow-y-auto text-[11px] font-mono">
+                  <div className="mt-2 p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1 max-h-36 overflow-y-auto text-[11px] font-mono">
                     {traceSpans.map((sp) => (
-                      <div key={sp.span_id} className="flex items-center justify-between text-slate-300">
+                      <div key={sp.span_id} className="flex items-center justify-between text-[var(--text-primary)]">
                         <span>
                           {sp.parent_span_id ? "└─ " : ""}
                           {sp.name}
                         </span>
-                        <span className="text-slate-400">{sp.duration_ms.toFixed(2)} ms</span>
+                        <span className="text-[var(--text-secondary)]">{sp.duration_ms.toFixed(2)} ms</span>
                       </div>
                     ))}
                   </div>
@@ -820,21 +838,21 @@ export default function App() {
           </div>
 
           {/* Live Sandbox DB & Policies Inspector */}
-          <div className="bg-slate-900/50 border border-slate-800 rounded-xl p-4 flex-1 flex flex-col">
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-4 flex-1 flex flex-col shadow-sm">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2 text-sm font-medium">
-                <Database className="w-4 h-4 text-emerald-400" />
+                <Database className="w-4 h-4 text-[var(--accent-gold)]" />
                 Database &amp; Policies
               </div>
-              <div className="flex gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs">
+              <div className="flex gap-1 bg-[var(--bg-elevated)] p-1 rounded-lg border border-[var(--border-subtle)] text-xs">
                 {(["orders", "ledger", "audit", "policies"] as const).map((tab) => (
                   <button
                     key={tab}
                     onClick={() => setDbTab(tab)}
-                    className={`px-2.5 py-1 rounded capitalize transition ${
+                    className={`px-2.5 py-1 rounded-md capitalize transition ${
                       dbTab === tab
-                        ? "bg-slate-800 text-slate-100"
-                        : "text-slate-400 hover:text-slate-200"
+                        ? "bg-[#FE680C] text-white font-medium"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {tab}
@@ -844,14 +862,14 @@ export default function App() {
             </div>
 
             {replayMode ? (
-              <div className="text-xs text-slate-400 py-8 text-center">
-                Running in <span className="text-amber-300">Offline Replay Mode</span>. Start the
+              <div className="text-xs text-[var(--text-secondary)] py-8 text-center">
+                Running in <span className="text-[var(--accent-gold)] font-medium">Offline Replay Mode</span>. Start the
                 FastAPI backend to inspect live database mutations.
               </div>
             ) : dbTab === "orders" ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="text-slate-400 border-b border-slate-800">
+                  <thead className="text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
                     <tr>
                       <th className="py-2 pr-2">Order</th>
                       <th className="py-2 pr-2">User</th>
@@ -861,29 +879,29 @@ export default function App() {
                       <th className="py-2">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60">
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
                     {orders.map((o) => (
                       <tr
                         key={o.id}
-                        className={`text-slate-300 ${
-                          o.id === orderId ? "bg-indigo-500/10" : ""
+                        className={`text-[var(--text-primary)] ${
+                          o.id === orderId ? "bg-[#FE680C]/10" : ""
                         }`}
                       >
                         <td className="py-2 pr-2 font-mono">{o.id}</td>
-                        <td className="py-2 pr-2 font-mono text-slate-400">{o.user_id}</td>
+                        <td className="py-2 pr-2 font-mono text-[var(--text-secondary)]">{o.user_id}</td>
                         <td className="py-2 pr-2">₹{o.paid_amount}</td>
                         <td className="py-2 pr-2 font-semibold">
                           <span
                             className={
-                              o.refunded_amount > 0 ? "text-amber-300" : "text-slate-400"
+                              o.refunded_amount > 0 ? "text-[#FE680C]" : "text-[var(--text-muted)]"
                             }
                           >
                             ₹{o.refunded_amount}
                           </span>
                         </td>
-                        <td className="py-2 pr-2 text-slate-400">
+                        <td className="py-2 pr-2 text-[var(--text-muted)]">
                           {o.discount_amount && o.discount_amount > 0 ? (
-                            <span className="text-cyan-300">
+                            <span className="text-[var(--accent-cyan)]">
                               ₹{o.discount_amount} ({o.applied_promo_code})
                             </span>
                           ) : (
@@ -891,7 +909,7 @@ export default function App() {
                           )}
                         </td>
                         <td className="py-2">
-                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono">
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[10px] font-mono">
                             {o.status}
                           </span>
                         </td>
@@ -903,19 +921,19 @@ export default function App() {
             ) : dbTab === "ledger" ? (
               <div className="space-y-2 max-h-56 overflow-y-auto">
                 {ledger.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-6 text-center">No refunds committed yet.</p>
+                  <p className="text-xs text-[var(--text-muted)] py-6 text-center">No refunds committed yet.</p>
                 ) : (
                   ledger.map((row) => (
                     <div
                       key={row.id}
-                      className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-xs flex items-center justify-between"
+                      className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs flex items-center justify-between"
                     >
                       <div>
-                        <span className="font-mono text-emerald-300">{row.order_id}</span>{" "}
-                        <span className="text-slate-400">({row.user_id})</span>
+                        <span className="font-mono text-[var(--accent-cyan)]">{row.order_id}</span>{" "}
+                        <span className="text-[var(--text-secondary)]">({row.user_id})</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-cyan)]" />
                         <span className="font-semibold">₹{row.amount}</span>
                       </div>
                     </div>
@@ -925,27 +943,27 @@ export default function App() {
             ) : dbTab === "policies" ? (
               <div className="space-y-3 max-h-56 overflow-y-auto text-xs">
                 {!policies ? (
-                  <p className="text-slate-500 py-6 text-center">Policies unavailable.</p>
+                  <p className="text-[var(--text-muted)] py-6 text-center">Policies unavailable.</p>
                 ) : (
                   <>
-                    <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-1">
-                      <div className="font-semibold text-emerald-300">Refund Policy (policies.yaml)</div>
-                      <p className="text-slate-400">
-                        Window: <strong className="text-slate-200">{policies.refund.window_days}d</strong>{" "}
+                    <div className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1">
+                      <div className="font-semibold text-[var(--accent-cyan)]">Refund Policy (policies.yaml)</div>
+                      <p className="text-[var(--text-secondary)]">
+                        Window: <strong className="text-[var(--text-primary)]">{policies.refund.window_days}d</strong>{" "}
                         • Auto-Cap:{" "}
-                        <strong className="text-slate-200">₹{policies.refund.auto_approval_cap}</strong>{" "}
+                        <strong className="text-[var(--text-primary)]">₹{policies.refund.auto_approval_cap}</strong>{" "}
                         • Statuses:{" "}
-                        <span className="font-mono text-slate-300">
+                        <span className="font-mono text-[var(--text-primary)]">
                           {policies.refund.eligible_statuses.join(", ")}
                         </span>
                       </p>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-1.5">
-                      <div className="font-semibold text-cyan-300">Discount &amp; Promo Catalog</div>
-                      <p className="text-slate-400">
-                        Max Cap: <strong className="text-slate-200">{policies.discount.max_discount_pct}%</strong>{" "}
+                    <div className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1.5">
+                      <div className="font-semibold text-[#FE680C]">Discount &amp; Promo Catalog</div>
+                      <p className="text-[var(--text-secondary)]">
+                        Max Cap: <strong className="text-[var(--text-primary)]">{policies.discount.max_discount_pct}%</strong>{" "}
                         • Min Order:{" "}
-                        <strong className="text-slate-200">₹{policies.discount.min_order_amount}</strong>
+                        <strong className="text-[var(--text-primary)]">₹{policies.discount.min_order_amount}</strong>
                       </p>
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         {Object.entries(policies.discount.promo_codes).map(([code, rule]) => (
@@ -953,8 +971,8 @@ export default function App() {
                             key={code}
                             className={`px-2 py-0.5 rounded border font-mono text-[10px] ${
                               rule.active
-                                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                                : "bg-rose-500/10 border-rose-500/30 text-rose-300 line-through"
+                                ? "bg-[#0BEBE9]/10 border-[#0BEBE9]/35 text-[var(--accent-cyan)]"
+                                : "bg-[#FE680C]/10 border-[#FE680C]/35 text-[#FE680C] line-through"
                             }`}
                           >
                             {code} ({rule.discount_pct}%)
@@ -968,28 +986,28 @@ export default function App() {
             ) : (
               <div className="space-y-2 max-h-56 overflow-y-auto">
                 {auditLogs.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-6 text-center">No audit events yet.</p>
+                  <p className="text-xs text-[var(--text-muted)] py-6 text-center">No audit events yet.</p>
                 ) : (
                   auditLogs.map((log) => (
                     <div
                       key={log.id}
-                      className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-xs space-y-1"
+                      className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-mono text-slate-300">
+                        <span className="font-mono text-[var(--text-primary)]">
                           {log.order_id} • {log.gate}
                         </span>
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
                             log.decision === "ALLOWED"
-                              ? "bg-emerald-500/20 text-emerald-300"
-                              : "bg-rose-500/20 text-rose-300"
+                              ? "bg-[#0BEBE9]/20 text-[var(--accent-cyan)]"
+                              : "bg-[#FE680C]/20 text-[#FE680C]"
                           }`}
                         >
                           {log.decision}
                         </span>
                       </div>
-                      <p className="text-slate-400">{log.reason}</p>
+                      <p className="text-[var(--text-secondary)]">{log.reason}</p>
                     </div>
                   ))
                 )}

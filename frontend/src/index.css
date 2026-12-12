@@ -1,1 +1,48 @@
 @import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-canvas: #070707;
+  --bg-header: rgba(14, 15, 18, 0.88);
+  --bg-surface: #111215;
+  --bg-elevated: #0b0c0e;
+  --bg-subtle: #181a1f;
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --text-primary: #ffffff;
+  --text-secondary: #b8bec8;
+  --text-muted: #7c8390;
+  --accent-orange: #fe680c;
+  --accent-gold: #ffc940;
+  --accent-cyan: #0bebe9;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg-canvas: #f5f6f8;
+  --bg-header: rgba(255, 255, 255, 0.92);
+  --bg-surface: #ffffff;
+  --bg-elevated: #f9fafb;
+  --bg-subtle: #eef0f4;
+  --border-subtle: rgba(7, 7, 7, 0.1);
+  --border-strong: rgba(7, 7, 7, 0.2);
+  --text-primary: #070707;
+  --text-secondary: #374151;
+  --text-muted: #6b7280;
+  --accent-orange: #fe680c;
+  --accent-gold: #d99b00;
+  --accent-cyan: #0891b2;
+  color-scheme: light;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.brand-ambient {
+  background-image:
+    radial-gradient(ellipse 65% 45% at 15% 0%, rgba(11, 235, 233, 0.08), transparent 60%),
+    radial-gradient(ellipse 55% 40% at 85% 0%, rgba(254, 104, 12, 0.11), transparent 60%);
+}

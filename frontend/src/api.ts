@@ -59,7 +59,7 @@ async function authHeaders(userId?: string): Promise<Record<string, string>> {
   };
 }
 
-export async function checkHealth(timeoutMs = 2000): Promise<boolean> {
+export async function checkHealth(timeoutMs = 2500): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -81,7 +81,7 @@ export async function sendChat(params: {
   timeoutMs?: number;
 }): Promise<ChatResponse> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 2000);
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 6000);
   try {
     const headers = await authHeaders(params.userId);
     const res = await fetch(`${API_BASE}/v1/agent/chat`, {
