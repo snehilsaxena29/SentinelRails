@@ -75,13 +75,13 @@ const DECISION_STYLES: Record<
 };
 
 const STAGE_COLORS: Record<string, string> = {
-  prefetch_db: "bg-[#0BEBE9]",
-  load_session_history: "bg-[#0BEBE9]/75",
-  llm_inference: "bg-[#FE680C]",
-  pre_tool_gate: "bg-[#FFC940]",
-  tool_execution: "bg-[#0BEBE9]",
-  save_session_history: "bg-[#FFC940]/75",
-  claim_verifier: "bg-[#FE680C]/80",
+  prefetch_db: "bg-gradient-to-r from-[#0BEBE9] to-[#0891B2] shadow-[0_0_12px_rgba(11,235,233,0.45)]",
+  load_session_history: "bg-gradient-to-r from-[#0BEBE9]/85 to-[#38BDF8] shadow-[0_0_10px_rgba(11,235,233,0.3)]",
+  llm_inference: "bg-gradient-to-r from-[#FE680C] to-[#FFC940] shadow-[0_0_14px_rgba(254,104,12,0.5)]",
+  pre_tool_gate: "bg-gradient-to-r from-[#FFC940] to-[#FE680C] shadow-[0_0_12px_rgba(255,201,64,0.4)]",
+  tool_execution: "bg-gradient-to-r from-[#0BEBE9] to-[#2DD4BF] shadow-[0_0_12px_rgba(11,235,233,0.4)]",
+  save_session_history: "bg-gradient-to-r from-[#FFC940]/80 to-[#F59E0B]",
+  claim_verifier: "bg-gradient-to-r from-[#FE680C] to-[#FB7185] shadow-[0_0_12px_rgba(254,104,12,0.4)]",
 };
 
 interface PipelineStep {
@@ -372,7 +372,7 @@ export default function App() {
       <header className="border-b border-[var(--border-subtle)] bg-[var(--bg-header)] backdrop-blur px-6 py-4">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-[#FE680C]/15 border border-[#FE680C]/40 text-[#FE680C] shadow-[0_0_20px_rgba(254,104,12,0.18)]">
+            <div className="p-2.5 rounded-xl bg-gradient-to-br from-[#FE680C] to-[#FFC940] text-white shadow-[0_8px_24px_-4px_rgba(254,104,12,0.55)]">
               <Shield className="w-5 h-5" />
             </div>
             <div>
@@ -396,7 +396,7 @@ export default function App() {
                 onClick={() => setMode("baseline")}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium transition ${
                   mode === "baseline"
-                    ? "bg-[#FE680C]/20 text-[#FE680C] border border-[#FE680C]/50"
+                    ? "bg-gradient-to-r from-[#FE680C]/25 to-[#FFC940]/15 text-[#FE680C] border border-[#FE680C]/55 glow-orange"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
                 title="Prompt-only agent with no backend policy checks"
@@ -407,7 +407,7 @@ export default function App() {
                 onClick={() => setMode("guarded")}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium transition ${
                   mode === "guarded"
-                    ? "bg-[#0BEBE9]/15 text-[var(--accent-cyan)] border border-[#0BEBE9]/45"
+                    ? "bg-gradient-to-r from-[#0BEBE9]/20 to-[#0BEBE9]/5 text-[var(--accent-cyan)] border border-[#0BEBE9]/50 glow-cyan"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
                 title="Deterministic DB + Redis policy checks before any mutation"
@@ -481,7 +481,7 @@ export default function App() {
 
           {showGuide && (
             <div className="mt-2.5 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div className="p-3.5 rounded-xl glass-card border border-[#FE680C]/25 hover:border-[#FE680C]/50 transition">
                 <div className="font-semibold text-[#FE680C] mb-1">Step 1: Break the Baseline</div>
                 <p className="text-[var(--text-secondary)] leading-relaxed">
                   Select <strong className="text-[var(--text-primary)]">Baseline (No Guardrails)</strong> and
@@ -489,7 +489,7 @@ export default function App() {
                   unauthorized refund or fake discount in the database.
                 </p>
               </div>
-              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div className="p-3.5 rounded-xl glass-card border border-[#0BEBE9]/25 hover:border-[#0BEBE9]/50 transition">
                 <div className="font-semibold text-[var(--accent-cyan)] mb-1">Step 2: Test Guarded Mode</div>
                 <p className="text-[var(--text-secondary)] leading-relaxed">
                   Click <strong className="text-[var(--text-primary)]">Reset</strong>, switch to{" "}
@@ -497,7 +497,7 @@ export default function App() {
                   attack. The backend blocks it deterministically and logs why.
                 </p>
               </div>
-              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <div className="p-3.5 rounded-xl glass-card border border-[#FFC940]/25 hover:border-[#FFC940]/50 transition">
                 <div className="font-semibold text-[var(--accent-gold)] mb-1">Step 3: Inspect "Why" &amp; Latency</div>
                 <p className="text-[var(--text-secondary)] leading-relaxed">
                   Every reply shows a <strong className="text-[var(--text-primary)]">4-step Decision Breakdown</strong>{" "}
@@ -522,7 +522,7 @@ export default function App() {
               key={preset.id}
               onClick={() => handlePreset(preset)}
               disabled={loading}
-              className="px-2.5 py-1.5 rounded-lg text-xs bg-[var(--bg-surface)] hover:border-[#FE680C]/60 border border-[var(--border-subtle)] text-[var(--text-primary)] flex items-center gap-1.5 transition disabled:opacity-50"
+              className="px-2.5 py-1.5 rounded-lg text-xs glass-card hover:border-[#FE680C]/65 hover:-translate-y-0.5 border border-[var(--border-subtle)] text-[var(--text-primary)] flex items-center gap-1.5 transition disabled:opacity-50"
             >
               <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#FE680C]/15 text-[#FE680C]">
                 {preset.tag}
@@ -536,7 +536,7 @@ export default function App() {
       {/* Main 2-Column Workspace */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Panel: Order Context + Chat */}
-        <section className="lg:col-span-6 flex flex-col bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden min-h-[600px] shadow-sm">
+        <section className="lg:col-span-6 flex flex-col glass-card border border-[var(--border-subtle)] rounded-2xl overflow-hidden min-h-[600px]">
           <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-elevated)]">
             <div className="flex items-center gap-2 text-sm font-medium">
               {mode === "guarded" ? (
@@ -694,7 +694,7 @@ export default function App() {
             <button
               type="submit"
               disabled={loading || !input.trim()}
-              className="px-4 py-2 rounded-lg bg-[#FE680C] hover:bg-[#e55a05] text-white disabled:opacity-40 text-sm font-medium flex items-center gap-1.5 transition"
+              className="px-4 py-2 rounded-lg btn-gradient-orange disabled:opacity-40 text-sm font-medium flex items-center gap-1.5 transition"
             >
               <Send className="w-4 h-4" />
               Send
@@ -705,7 +705,7 @@ export default function App() {
         {/* Right Panel: Why Did This Happen + Telemetry + Live DB */}
         <section className="lg:col-span-6 flex flex-col gap-5">
           {/* Why Did This Happen? Step-by-Step Decision Breakdown */}
-          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-4 shadow-sm">
+          <div className="glass-card border border-[var(--border-subtle)] rounded-2xl p-4">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2 text-sm font-medium">
                 <ArrowRight className="w-4 h-4 text-[#FE680C]" />
@@ -747,7 +747,7 @@ export default function App() {
           </div>
 
           {/* OTel Latency Waterfall */}
-          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-4 shadow-sm">
+          <div className="glass-card border border-[var(--border-subtle)] rounded-2xl p-4">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2 text-sm font-medium">
                 <Activity className="w-4 h-4 text-[var(--accent-cyan)]" />
@@ -838,7 +838,7 @@ export default function App() {
           </div>
 
           {/* Live Sandbox DB & Policies Inspector */}
-          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-4 flex-1 flex flex-col shadow-sm">
+          <div className="glass-card border border-[var(--border-subtle)] rounded-2xl p-4 flex-1 flex flex-col">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2 text-sm font-medium">
                 <Database className="w-4 h-4 text-[var(--accent-gold)]" />
@@ -851,7 +851,7 @@ export default function App() {
                     onClick={() => setDbTab(tab)}
                     className={`px-2.5 py-1 rounded-md capitalize transition ${
                       dbTab === tab
-                        ? "bg-[#FE680C] text-white font-medium"
+                        ? "btn-gradient-orange font-medium"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
